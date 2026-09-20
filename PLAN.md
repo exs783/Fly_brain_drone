@@ -177,10 +177,10 @@ flybrain-drone/
 **Goal:** a runnable `flyvis_encoder` that turns a camera frame (or short clip) into a vector of neural activity, using connectome-constrained structure, with a reproducible training/eval story.
 
 **Tickets**
-- [ ] A1. Stand up the Python env; `pip install flyvis` (or from source); run its optic-flow tutorial notebook headless to confirm the toolchain works on the Jetson.
-- [ ] A2. Download/cache the connectome data flyvis needs; document provenance (FlyWire/optic-lobe). Add a `brain/connectome/README.md` with dataset versions and licenses.
-- [ ] A3. Load a **pretrained** flyvis model; write `flyvis_encoder.encode(frame) -> activity` wrapping it (input preprocessing = grayscale/hex-lattice mapping per flyvis conventions; keep it a documented function).
-- [ ] A4. Decide and document the **readout cell set** (§3.3 D-lite): which late-stage cell types constitute `neural_activity`. Emit as a named, ordered vector.
+- [ ] A1. Stand up the Python env; `pip install flyvis` (or from source); run its optic-flow tutorial notebook headless to confirm the toolchain works on the Jetson. **[Mac only: encoder runs, flyvis installed on Python 3.12; Jetson not yet tested]**
+- [x] A2. Download/cache the connectome data flyvis needs; document provenance (FlyWire/optic-lobe). Add a `brain/connectome/README.md` with dataset versions and licenses. **[done: see `brain/connectome/README.md`; note the flyvis connectome is FlyEM fib25-fib19, not FlyWire]**
+- [x] A3. Load a **pretrained** flyvis model; write `flyvis_encoder.encode(frame) -> activity` wrapping it (input preprocessing = grayscale/hex-lattice mapping per flyvis conventions; keep it a documented function). **[done: `brain/flyvis_encoder.py`, ~21 ms/frame on Mac CPU]**
+- [x] A4. Decide and document the **readout cell set** (§3.3 D-lite): which late-stage cell types constitute `neural_activity`. Emit as a named, ordered vector. **[done: model's 34 output cell types x 3x3 grid = 306 values; verified on real sim frames]**
 - [ ] A5. (Optional research spike, timeboxed) A "D-full" notebook: load a FlyWire subgraph via Codex export / `flybrain`, run a small LIF sim, confirm you can identify DN populations. Do **not** block on this.
 - [ ] A6. Training path: if pretrained weights suffice for sim, skip retraining; otherwise fine-tune flyvis on task-relevant stimuli (moving colored objects on cluttered backgrounds resembling the Gazebo world). Save checkpoints under `brain/train/checkpoints/`.
 
@@ -199,9 +199,9 @@ flybrain-drone/
 **Goal:** a launchable sim where a PX4-SITL quad flies in a Gazebo world containing a "food" object, with the camera streaming to our stack and setpoints flowing back.
 
 **Tickets**
-- [ ] B1. PX4 SITL + Gazebo bringup via a single launch file; confirm arm + OFFBOARD takeoff + hover using a *hard-coded* setpoint publisher (no brain yet). This is the "hello world" that proves the control loop.
-- [ ] B2. Build a Gazebo world: ground plane, a few obstacles, and a distinct **"food" object** (e.g. a brightly colored sphere) placed at randomizable positions.
-- [ ] B3. Wire the sim camera to a ROS 2 topic; verify `flyvis_encoder` consumes it live.
+- [x] B1. PX4 SITL + Gazebo bringup via a single launch file; confirm arm + OFFBOARD takeoff + hover using a *hard-coded* setpoint publisher (no brain yet). This is the "hello world" that proves the control loop. **[done via MAVSDK-Python, not ROS 2: `sim/up.sh` then `python -m sim.hover`]**
+- [ ] B2. Build a Gazebo world: ground plane, a few obstacles, and a distinct **"food" object** (e.g. a brightly colored sphere) placed at randomizable positions. **[world `sim/worlds/food.sdf` exists with a fixed food position; randomization not yet]**
+- [x] B3. Wire the sim camera to a ROS 2 topic; verify `flyvis_encoder` consumes it live. **[done over a TCP link (`sim/server.py`/`sim/client.py`) instead of a ROS 2 topic]**
 - [ ] B4. Implement `eval/scenarios`: scripted episodes (random food/drone start) + `eval/metrics.py` (success = drone within R of food within T seconds; also time-to-food, path length, collisions).
 - [ ] B5. Baseline controller: a simple "fly toward the reddest blob" OpenCV policy → gives a non-brain baseline to beat and validates the whole loop before the brain is plugged in.
 

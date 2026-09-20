@@ -1,0 +1,4 @@
+.venv*/
+brain/data/
+.git/
+__pycache__/

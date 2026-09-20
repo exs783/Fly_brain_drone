@@ -19,3 +19,13 @@ mock_vlm:
   altitude_m: 2.0
   approach_speed_cap: 0.5
   inspect_range_m: 1.0
+bridge:
+  mavsdk_address: udpin://0.0.0.0:14540   # PX4 SITL offboard port
+  takeoff_alt_m: 2.0
+  alt_kp: 1.0              # height-hold P gain (1/s)
+  max_climb: 1.0           # clamp on the hold's climb command (m/s)
+  setpoint_timeout_s: 0.5  # no fresh setpoint -> stream zero velocity (hover); PX4 must never see the stream stall
+sim_link:
+  port: 5555               # container server <-> host stack (frames out, setpoints in)
+  camera_topic: /camera
+  camera_fov_deg: 99.7     # x500_mono_cam horizontal_fov 1.74 rad; image is 320x240 @ 20 Hz (sim/models/mono_cam)
