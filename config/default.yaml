@@ -37,3 +37,24 @@ eval:
   food_range_m: [5.0, 10.0]
   food_obstacle_clearance_m: 1.0   # food placement: gap to any obstacle footprint
   path_clearance_m: 0.8            # home->food line must clear obstacle footprints by this (oracle-safe)
+decoder:
+  pid:                     # D1 teacher: ground-truth bearing/range -> reflex
+    kp: 0.0333             # steer per degree of bearing error (full steer at 30 deg)
+    kd: 0.005              # steer per deg/s of error rate (damping)
+    ki: 0.0
+    facing_deg: 45         # speed reaches 0 at this bearing error (turn in place)
+    slow_range_m: 1.0      # speed ramps up from min_speed at this range ...
+    slow_span_m: 3.0       # ... to full over this many metres
+    min_speed: 0.15
+  reservoir:               # D2 echo-state reservoir over neural_activity (20 Hz frames)
+    n: 500
+    spectral_radius: 0.9
+    leak: 0.3
+    input_scale: 0.1
+    density: 0.1
+    seed: 0
+  collect:                 # D3 data collection
+    noise_sigma: 0.4       # OU noise added to the steer SENT to the drone (labels stay clean): visits off-centre views
+    noise_tau_s: 1.0
+    warmup_frames: 10      # encoder transient after reset: excluded from fitting
+    visible_area: 0.0005   # yellow-pixel fraction that counts as "food visible"

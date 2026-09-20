@@ -16,15 +16,12 @@ from sklearn.preprocessing import StandardScaler
 from brain.flyvis_encoder import FlyvisEncoder
 from config import load, validate
 from sim.client import SimClient, make_setpoint
+from sim.scenarios import food_mask
 
 CFG = load()
 HZ = CFG["rates"]["setpoint_hz"]
 # (sim seconds, vx m/s, yaw deg/s): approach food, turn 180 away, fly away, turn 180 back (ends where it started)
 ROUTE = [(4, 0.5, 0), (4, 0, 45), (4, 0.5, 0), (4, 0, 45)]
-
-
-def food_mask(rgb):  # emissive yellow (255,217,0)
-    return (rgb[..., 0] > 200) & (rgb[..., 1] > 170) & (rgb[..., 2] < 90)
 
 
 FOOD_NE = (0.0, 8.0)  # food position (north, east) in the local frame; from sim/worlds/food.sdf. Scripting only, the brain never sees it

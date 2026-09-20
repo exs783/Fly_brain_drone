@@ -6,3 +6,4 @@ sim/out/
 .DS_Store
 *.egg-info/
 eval/runs/
+decoder/data/

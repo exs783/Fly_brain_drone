@@ -1,4 +1,6 @@
-"""Gazebo ground truth + world edits via gz-transport (runs in the sim container)."""
+"""Gazebo ground truth + world edits via gz-transport (runs in the sim container).
+Heading truth is deliberately not here: subscribing to the 250 Hz IMU starved the server (pure-python protobuf
+parsing, "User callback queue slow") and stalled frames; PX4's heading is within ~1 deg of the IMU's anyway."""
 import math
 import threading
 
@@ -35,7 +37,7 @@ class GzWorld:
     def set_food(self, x, y):
         req = Pose()
         req.name, req.position.x, req.position.y, req.position.z = "food", x, y, FOOD_Z
-        ok, rep = self._node.request(f"/world/{self.world}/set_pose", req, Pose, Boolean, 3000)
+        ok, rep = self._node.request(f"/world/{self.world}/set_pose", req, Pose, Boolean, 10000)
         if not (ok and rep.data):
             raise RuntimeError("set_pose food failed")
         self.food = (x, y)

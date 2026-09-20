@@ -18,6 +18,11 @@ def clip(v, lim):
     return max(-lim, min(lim, v))
 
 
+def food_mask(rgb):
+    """Pixels of the emissive yellow food (255,217,0)."""
+    return (rgb[..., 0] > 200) & (rgb[..., 1] > 170) & (rgb[..., 2] < 90)
+
+
 def load_obstacles(world_path):
     """Circular footprints of the world's `obstacle_*` models: [{"x","y","r","h"}] (h = top height, m)."""
     out = []
@@ -98,15 +103,25 @@ def settle(c, sim_seconds=1.0):
         last = h["frame_id"]
 
 
+def _place_food(c, food, attempts=5, frames=40):
+    """The server's gz set_pose request can fail when gz is busy: resend until a frame header reports the food there."""
+    for _ in range(attempts):
+        c.set_food(*food)
+        last = -1
+        for _ in range(frames):
+            h, _ = c.next_frame(after_id=last)
+            last = h["frame_id"]
+            if math.dist(h["food"], food) < 1e-3:
+                return True
+    return False
+
+
 def reset_episode(c, cfg, obstacles, rng):
     """Home, place the food, face the random start heading, settle. Returns the scenario."""
     sc = sample_scenario(rng, cfg, obstacles)
     go_home(c, cfg)
-    c.set_food(*sc["food"])
-    while True:  # wait until the sim reports the food where we put it
-        h, _ = c.next_frame()
-        if math.dist(h["food"], sc["food"]) < 1e-3:
-            break
+    if not _place_food(c, sc["food"]):
+        raise TimeoutError("food did not move")
     turn_to(c, sc["yaw_deg"])
     settle(c)
     return sc
@@ -118,6 +133,8 @@ def run_episode(c, cfg, policy, obstacles, rng, recorder=None):
 
     e = cfg["eval"]
     sc = reset_episode(c, cfg, obstacles, rng)
+    if hasattr(policy, "reset"):
+        policy.reset()  # stateful policies (encoder, reservoir) restart with the episode
     m, last, i = EpisodeMetrics(obstacles, e["success_radius_m"], e["timeout_s"]), -1, 0
     while True:
         h, rgb = c.next_frame(after_id=last)
