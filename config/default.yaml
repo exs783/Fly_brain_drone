@@ -1,0 +1,20 @@
+# all tunables. Rates in Hz, speeds in m/s, angles in deg.
+rates:
+  setpoint_hz: 20        # PX4 OFFBOARD stream, fixed (>= 2 required)
+  vlm_hz: 1
+arbiter:
+  max_speed: 2.0         # hard clamp on |v|
+  max_climb: 1.0
+  max_yaw_rate_dps: 60.0
+  max_altitude_m: 10.0   # altitude clamp: no upward command at/above; min blocks descent
+  min_altitude_m: 0.5
+  goal_timeout_s: 3.0    # stale/missing goal -> stale_mode
+  stale_mode: SEARCH     # SEARCH | HOLD
+  search_speed_cap: 0.3  # speed_cap ceiling in SEARCH
+  inspect_speed_cap: 0.15
+  scan_yaw_rate_dps: 20.0  # SEARCH scan when reflex.confidence < min_confidence
+  min_confidence: 0.2
+mock_vlm:
+  altitude_m: 2.0
+  approach_speed_cap: 0.5
+  inspect_range_m: 1.0

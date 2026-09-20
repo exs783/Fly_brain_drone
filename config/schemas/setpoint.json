@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "setpoint",
+  "description": "arbiter -> PX4 bridge. Body frame, x fwd, y right, z UP, yaw_rate + = clockwise/right. The bridge alone converts to PX4/MAVLink conventions (FRD).",
+  "type": "object",
+  "required": ["t", "type", "vx", "vy", "vz", "yaw_rate_dps", "frame"],
+  "additionalProperties": false,
+  "properties": {
+    "t": {"type": "number"},
+    "type": {"enum": ["velocity", "position", "attitude"]},
+    "vx": {"type": "number"},
+    "vy": {"type": "number"},
+    "vz": {"type": "number"},
+    "yaw_rate_dps": {"type": "number"},
+    "frame": {"enum": ["body"]}
+  }
+}

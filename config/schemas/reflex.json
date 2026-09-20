@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reflex",
+  "description": "decoder -> arbiter. steer + = right (yaw-rate intent), climb + = up. avoid.vector is the body-frame escape direction (x fwd, y right, z up) when avoid.active.",
+  "type": "object",
+  "required": ["t", "steer", "speed", "climb", "avoid", "confidence"],
+  "additionalProperties": false,
+  "properties": {
+    "t": {"type": "number"},
+    "steer": {"type": "number", "minimum": -1, "maximum": 1},
+    "speed": {"type": "number", "minimum": 0, "maximum": 1},
+    "climb": {"type": "number", "minimum": -1, "maximum": 1},
+    "avoid": {
+      "type": "object",
+      "required": ["active", "vector"],
+      "additionalProperties": false,
+      "properties": {
+        "active": {"type": "boolean"},
+        "vector": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+      }
+    },
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+  }
+}

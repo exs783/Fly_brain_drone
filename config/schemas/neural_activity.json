@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "neural_activity",
+  "description": "brain -> decoder, brain -> VLM. cell_order and activity must be the same length (checked by config.validate).",
+  "type": "object",
+  "required": ["t", "cell_order", "activity", "frame_id"],
+  "additionalProperties": false,
+  "properties": {
+    "t": {"type": "number", "description": "sim/wall time, seconds"},
+    "cell_order": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "activity": {"type": "array", "items": {"type": "number"}, "minItems": 1},
+    "frame_id": {"type": "integer", "minimum": 0}
+  }
+}

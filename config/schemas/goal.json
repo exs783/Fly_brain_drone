@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "goal",
+  "description": "VLM -> arbiter. Advisory: the brain-led arbiter uses mode and speed_cap; desired_heading_deg (body-relative, + = right) is carried for logging and the VLM prompt.",
+  "type": "object",
+  "required": ["t", "mode", "target", "desired_heading_deg", "desired_altitude_m", "speed_cap", "rationale"],
+  "additionalProperties": false,
+  "properties": {
+    "t": {"type": "number"},
+    "mode": {"enum": ["SEARCH", "APPROACH", "INSPECT", "HOLD", "ABORT"]},
+    "target": {
+      "type": "object",
+      "required": ["label", "bearing_deg", "seen"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {"type": "string"},
+        "bearing_deg": {"type": "number"},
+        "seen": {"type": "boolean"}
+      }
+    },
+    "desired_heading_deg": {"type": "number"},
+    "desired_altitude_m": {"type": "number"},
+    "speed_cap": {"type": "number", "minimum": 0, "maximum": 1},
+    "rationale": {"type": "string"}
+  }
+}
