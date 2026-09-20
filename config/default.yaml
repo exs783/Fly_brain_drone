@@ -6,6 +6,7 @@ arbiter:
   max_speed: 2.0         # hard clamp on |v|
   max_climb: 1.0
   max_yaw_rate_dps: 60.0
+  avoid_speed: 1.0       # speed along reflex.avoid.vector when veto is active
   max_altitude_m: 10.0   # altitude clamp: no upward command at/above; min blocks descent
   min_altitude_m: 0.5
   goal_timeout_s: 3.0    # stale/missing goal -> stale_mode
