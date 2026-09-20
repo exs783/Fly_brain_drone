@@ -15,7 +15,7 @@ from sklearn.preprocessing import StandardScaler
 
 from brain.flyvis_encoder import FlyvisEncoder
 from config import load, validate
-from sim.client import SimClient
+from sim.client import SimClient, make_setpoint
 
 CFG = load()
 HZ = CFG["rates"]["setpoint_hz"]
@@ -25,11 +25,6 @@ ROUTE = [(4, 0.5, 0), (4, 0, 45), (4, 0.5, 0), (4, 0, 45)]
 
 def food_mask(rgb):  # emissive yellow (255,217,0)
     return (rgb[..., 0] > 200) & (rgb[..., 1] > 170) & (rgb[..., 2] < 90)
-
-
-def setpoint(vx, yaw):
-    return validate("setpoint", {"t": time.time(), "type": "velocity", "vx": vx, "vy": 0.0, "vz": 0.0,
-                                 "yaw_rate_dps": float(yaw), "frame": "body"})
 
 
 FOOD_NE = (0.0, 8.0)  # food position (north, east) in the local frame; from sim/worlds/food.sdf. Scripting only, the brain never sees it
@@ -43,7 +38,7 @@ def face_food(c):
         err = (want - h["yaw_deg"] + 180) % 360 - 180
         if abs(err) < 5:
             return
-        c.send_setpoint(setpoint(0.0, max(-45, min(45, 1.5 * err))))
+        c.send_setpoint(make_setpoint(0.0, max(-45, min(45, 1.5 * err))))
         time.sleep(1 / HZ)
 
 
@@ -60,7 +55,7 @@ def fly_and_record(c, enc):
             if seg is None:
                 break
             t_end = h["t"] + seg[0]
-        c.send_setpoint(setpoint(seg[1], seg[2]))
+        c.send_setpoint(make_setpoint(seg[1], seg[2]))
         h, rgb = c.next_frame(after_id=last_id if last_id is not None else -1, timeout=5)
         gaps += 0 if last_id is None else h["frame_id"] - last_id - 1
         last_id = h["frame_id"]

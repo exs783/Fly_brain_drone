@@ -29,3 +29,11 @@ sim_link:
   port: 5555               # container server <-> host stack (frames out, setpoints in)
   camera_topic: /camera
   camera_fov_deg: 99.7     # x500_mono_cam horizontal_fov 1.74 rad; image is 320x240 @ 20 Hz (sim/models/mono_cam)
+eval:
+  world: sim/worlds/food.sdf
+  success_radius_m: 1.5    # horizontal distance drone -> food counts as reaching it
+  timeout_s: 60            # sim seconds per episode
+  home: [0.0, 0.0]         # (east, north) m: episodes start from here
+  food_range_m: [5.0, 10.0]
+  food_obstacle_clearance_m: 1.0   # food placement: gap to any obstacle footprint
+  path_clearance_m: 0.8            # home->food line must clear obstacle footprints by this (oracle-safe)

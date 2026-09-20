@@ -200,9 +200,9 @@ flybrain-drone/
 
 **Tickets**
 - [x] B1. PX4 SITL + Gazebo bringup via a single launch file; confirm arm + OFFBOARD takeoff + hover using a *hard-coded* setpoint publisher (no brain yet). This is the "hello world" that proves the control loop. **[done via MAVSDK-Python, not ROS 2: `sim/up.sh` then `python -m sim.hover`]**
-- [ ] B2. Build a Gazebo world: ground plane, a few obstacles, and a distinct **"food" object** (e.g. a brightly colored sphere) placed at randomizable positions. **[world `sim/worlds/food.sdf` exists with a fixed food position; randomization not yet]**
+- [x] B2. Build a Gazebo world: ground plane, a few obstacles, and a distinct **"food" object** (e.g. a brightly colored sphere) placed at randomizable positions. **[done: `sim/worlds/food.sdf` + `sim/scenarios.py`; per-episode random food position (annulus, obstacle-clear) and start heading; obstacles are fixed]**
 - [x] B3. Wire the sim camera to a ROS 2 topic; verify `flyvis_encoder` consumes it live. **[done over a TCP link (`sim/server.py`/`sim/client.py`) instead of a ROS 2 topic]**
-- [ ] B4. Implement `eval/scenarios`: scripted episodes (random food/drone start) + `eval/metrics.py` (success = drone within R of food within T seconds; also time-to-food, path length, collisions).
+- [x] B4. Implement `eval/scenarios`: scripted episodes (random food/drone start) + `eval/metrics.py` (success = drone within R of food within T seconds; also time-to-food, path length, collisions). **[done: `eval/metrics.py`, `eval/run_episodes.py`, `eval/record.py`; collisions are a geometric proxy; 5/5 for a ground-truth pursuit reference, 0/1 for hover]**
 - [ ] B5. Baseline controller: a simple "fly toward the reddest blob" OpenCV policy → gives a non-brain baseline to beat and validates the whole loop before the brain is plugged in.
 
 **Interfaces produced:** camera topic, `setpoint` consumer (§9.5), episode/metrics format.

@@ -6,14 +6,10 @@ from pathlib import Path
 
 import matplotlib.image as mpimg
 
-from config import load, validate
-from sim.client import SimClient
+from config import load
+from sim.client import SimClient, make_setpoint
 
 HZ = load()["rates"]["setpoint_hz"]
-
-
-def sp(vx=0.0, yaw=0.0):
-    return {"t": time.time(), "type": "velocity", "vx": vx, "vy": 0.0, "vz": 0.0, "yaw_rate_dps": yaw, "frame": "body"}
 
 
 def hold(c, sim_seconds, **kw):
@@ -21,7 +17,7 @@ def hold(c, sim_seconds, **kw):
     frame stamps carry sim time). Returns the newest (header, rgb)."""
     t0 = c.next_frame()[0]["t"]
     while c.latest()[0]["t"] - t0 < sim_seconds:
-        c.send_setpoint(validate("setpoint", sp(**kw)))
+        c.send_setpoint(make_setpoint(**kw))
         time.sleep(1 / HZ)
     return c.latest()
 

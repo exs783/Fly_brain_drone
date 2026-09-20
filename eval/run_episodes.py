@@ -1,0 +1,47 @@
+"""Run N randomized find-food episodes with a policy; write per-episode telemetry+video and summary.json under
+eval/runs/. Needs the sim up (sim/up.sh).
+Run: .venv312/bin/python -m eval.run_episodes --policy oracle --n 5 --seed 0"""
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from config import load
+from eval.policies import POLICIES
+from eval.record import Recorder
+from sim.client import SimClient
+from sim.scenarios import load_obstacles, run_episode
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--policy", choices=POLICIES, default="oracle")
+    ap.add_argument("--n", type=int, default=5)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    cfg = load()
+    obstacles = load_obstacles(cfg["eval"]["world"])
+    out = Path("eval/runs") / f"{a.policy}_{time.strftime('%Y%m%d_%H%M%S')}"
+    c, results = SimClient(), []
+    for i in range(a.n):
+        rec = Recorder()
+        r = run_episode(c, cfg, POLICIES[a.policy], obstacles, np.random.default_rng(a.seed + i), rec)
+        rec.save(out / f"episode_{i:02d}")
+        results.append(r)
+        ttf = f"{r['time_to_food_s']:.1f}s" if r["success"] else "-"
+        print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} time {ttf:>6}  path {r['path_length_m']:.1f} m  "
+              f"collisions {r['collisions']}  min_dist {r['min_dist_m']:.1f} m  food ({r['scenario']['food'][0]:.1f},{r['scenario']['food'][1]:.1f})", flush=True)
+    ok = [r for r in results if r["success"]]
+    summary = {"policy": a.policy, "n": a.n, "seed": a.seed, "success_rate": len(ok) / a.n,
+               "mean_time_to_food_s": float(np.mean([r["time_to_food_s"] for r in ok])) if ok else None,
+               "mean_path_length_m": float(np.mean([r["path_length_m"] for r in results])),
+               "collisions": sum(r["collisions"] for r in results), "episodes": results}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(f"success {summary['success_rate']:.0%} | mean time-to-food {summary['mean_time_to_food_s']} | collisions {summary['collisions']} | {out}")
+
+
+if __name__ == "__main__":
+    main()

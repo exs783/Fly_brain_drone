@@ -5,3 +5,4 @@ brain/data/
 sim/out/
 .DS_Store
 *.egg-info/
+eval/runs/

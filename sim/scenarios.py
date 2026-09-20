@@ -1,0 +1,134 @@
+"""B2 randomized scenarios + scripted resets. Ground truth is used here for scripting only; the brain never sees it.
+World frame: x = east, y = north. Headings are degrees clockwise from north (PX4 convention)."""
+import math
+import xml.etree.ElementTree as ET
+
+from sim.client import make_setpoint
+
+
+def wrap180(a):
+    return (a + 180) % 360 - 180
+
+
+def bearing_deg(frm, to):
+    return math.degrees(math.atan2(to[0] - frm[0], to[1] - frm[1])) % 360
+
+
+def clip(v, lim):
+    return max(-lim, min(lim, v))
+
+
+def load_obstacles(world_path):
+    """Circular footprints of the world's `obstacle_*` models: [{"x","y","r","h"}] (h = top height, m)."""
+    out = []
+    for m in ET.parse(world_path).getroot().iter("model"):
+        if not m.get("name", "").startswith("obstacle"):
+            continue
+        x, y, z = (float(v) for v in m.findtext("pose").split()[:3])
+        geom = m.find(".//collision/geometry")
+        if (box := geom.find("box")) is not None:
+            sx, sy, sz = (float(v) for v in box.findtext("size").split())
+            r, height = math.hypot(sx, sy) / 2, sz
+        else:
+            cyl = geom.find("cylinder")
+            r, height = float(cyl.findtext("radius")), float(cyl.findtext("length"))
+        out.append({"x": x, "y": y, "r": r, "h": z + height / 2})
+    return out
+
+
+def _seg_dist(a, b, q):
+    """Distance from point q to segment a-b (2D)."""
+    ax, ay, bx, by = *a, *b
+    dx, dy = bx - ax, by - ay
+    u = clip(((q[0] - ax) * dx + (q[1] - ay) * dy) / (dx * dx + dy * dy), 1) if dx or dy else 0
+    return math.dist(q, (ax + max(0, u) * dx, ay + max(0, u) * dy))
+
+
+def sample_scenario(rng, cfg, obstacles):
+    """Random food position (annulus around home, clear of obstacles, home->food line clear) and start heading."""
+    e = cfg["eval"]
+    home = tuple(e["home"])
+    for _ in range(1000):
+        d, th = rng.uniform(*e["food_range_m"]), rng.uniform(0, 2 * math.pi)
+        food = (home[0] + d * math.cos(th), home[1] + d * math.sin(th))
+        if all(math.dist(food, (o["x"], o["y"])) > o["r"] + e["food_obstacle_clearance_m"] for o in obstacles) and \
+           all(_seg_dist(home, food, (o["x"], o["y"])) > o["r"] + e["path_clearance_m"] for o in obstacles):
+            return {"food": food, "yaw_deg": float(rng.uniform(0, 360))}
+    raise RuntimeError("no valid food position found; loosen eval clearances")
+
+
+def go_home(c, cfg, tol_m=0.5, timeout_s=90):
+    """Fly (P on heading) to eval.home, then stop."""
+    home, last, t_end = tuple(cfg["eval"]["home"]), -1, None
+    while True:
+        h, _ = c.next_frame(after_id=last)
+        last = h["frame_id"]
+        if h["truth"] is None:
+            continue
+        t_end = t_end or h["t"] + timeout_s
+        if h["t"] > t_end:
+            raise TimeoutError("go_home did not converge")
+        if math.dist(h["truth"][:2], home) < tol_m:
+            c.send_setpoint(make_setpoint())
+            return
+        err = wrap180(bearing_deg(h["truth"][:2], home) - h["yaw_deg"])
+        c.send_setpoint(make_setpoint(vx=0.8 if abs(err) < 45 else 0.0, yaw_rate_dps=clip(1.5 * err, 45)))
+
+
+def turn_to(c, heading_deg, tol_deg=4, timeout_s=30):
+    last, t_end = -1, None
+    while True:
+        h, _ = c.next_frame(after_id=last)
+        last, t_end = h["frame_id"], t_end or h["t"] + timeout_s
+        if h["t"] > t_end:
+            raise TimeoutError("turn_to did not converge")
+        err = wrap180(heading_deg - h["yaw_deg"])
+        if abs(err) < tol_deg:
+            c.send_setpoint(make_setpoint())
+            return
+        c.send_setpoint(make_setpoint(yaw_rate_dps=clip(1.5 * err, 60)))
+
+
+def settle(c, sim_seconds=1.0):
+    h, _ = c.next_frame()
+    t_end, last = h["t"] + sim_seconds, h["frame_id"]
+    while h["t"] < t_end:
+        c.send_setpoint(make_setpoint())
+        h, _ = c.next_frame(after_id=last)
+        last = h["frame_id"]
+
+
+def reset_episode(c, cfg, obstacles, rng):
+    """Home, place the food, face the random start heading, settle. Returns the scenario."""
+    sc = sample_scenario(rng, cfg, obstacles)
+    go_home(c, cfg)
+    c.set_food(*sc["food"])
+    while True:  # wait until the sim reports the food where we put it
+        h, _ = c.next_frame()
+        if math.dist(h["food"], sc["food"]) < 1e-3:
+            break
+    turn_to(c, sc["yaw_deg"])
+    settle(c)
+    return sc
+
+
+def run_episode(c, cfg, policy, obstacles, rng, recorder=None):
+    """One episode: reset, then policy(ctx) -> setpoint per camera frame until success/timeout. Returns metrics dict."""
+    from eval.metrics import EpisodeMetrics
+
+    e = cfg["eval"]
+    sc = reset_episode(c, cfg, obstacles, rng)
+    m, last, i = EpisodeMetrics(obstacles, e["success_radius_m"], e["timeout_s"]), -1, 0
+    while True:
+        h, rgb = c.next_frame(after_id=last)
+        last = h["frame_id"]
+        ctx = {"header": h, "rgb": rgb, "truth": h["truth"], "food": h["food"]}
+        done = m.update(h["t"], h["truth"], h["food"])
+        sp = make_setpoint() if done else policy(ctx)
+        c.send_setpoint(sp)
+        if recorder:
+            recorder.add(i, ctx, sp)
+        i += 1
+        if done:
+            break
+    return {**m.result(), "scenario": sc}

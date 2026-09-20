@@ -3,8 +3,17 @@ import json
 import socket
 import struct
 import threading
+import time
 
 import numpy as np
+
+from config import validate
+
+
+def make_setpoint(vx=0.0, yaw_rate_dps=0.0, vz=0.0, vy=0.0):
+    """Validated body-frame velocity setpoint (PLAN §9.5): x fwd, y right, z up, yaw + = right."""
+    return validate("setpoint", {"t": time.time(), "type": "velocity", "vx": float(vx), "vy": float(vy),
+                                 "vz": float(vz), "yaw_rate_dps": float(yaw_rate_dps), "frame": "body"})
 
 
 def _recvn(s, n):
@@ -52,3 +61,7 @@ class SimClient:
 
     def send_setpoint(self, sp):
         self.s.sendall(json.dumps(sp).encode() + b"\n")
+
+    def set_food(self, x, y):
+        """Move the food (world frame, x=east y=north). Confirmed once frame headers report the new position."""
+        self.s.sendall(json.dumps({"cmd": "set_food", "x": x, "y": y}).encode() + b"\n")
