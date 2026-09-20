@@ -6,6 +6,7 @@ dependencies = ["jsonschema", "pyyaml"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+brain = ["flyvis"]  # + `flyvis download-pretrained`, see brain/connectome/README.md
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
