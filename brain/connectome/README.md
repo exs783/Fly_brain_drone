@@ -14,4 +14,4 @@ i.e. it appears to come from the FlyEM FIB-25 medulla and FIB-19 lamina datasets
 against the paper). The FlyWire whole-brain graph is only needed for the D-full spike (A5), not for the D-lite
 encoder built here.
 
-Reproduce: `FLYVIS_ROOT_DIR=$PWD/brain/data .venv/bin/flyvis download-pretrained --skip_large_files`.
+Reproduce: `FLYVIS_ROOT_DIR=$PWD/brain/data .venv312/bin/flyvis download-pretrained --skip_large_files`.

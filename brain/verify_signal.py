@@ -1,6 +1,6 @@
 """A4 acceptance: does the readout carry a food signal? Synthetic RGB clips: red food disc
 approaching (growing) over a green textured ground, vs the same ground without food.
-Run: .venv/bin/python -m brain.verify_signal
+Run: .venv312/bin/python -m brain.verify_signal
 """
 import numpy as np
 from scipy.ndimage import gaussian_filter

@@ -1,4 +1,7 @@
-.venv/
+.venv*/
 __pycache__/
 .pytest_cache/
 brain/data/
+sim/out/
+.DS_Store
+*.egg-info/

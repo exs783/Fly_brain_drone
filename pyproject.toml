@@ -1,7 +1,7 @@
 [project]
 name = "flybrain-drone"
 version = "0.0.0"
-requires-python = ">=3.9"
+requires-python = ">=3.10,<3.13"  # flyvis needs <3.13; sim container is 3.10
 dependencies = ["jsonschema", "pyyaml"]
 
 [project.optional-dependencies]
@@ -11,3 +11,6 @@ brain = ["flyvis"]  # + `flyvis download-pretrained`, see brain/connectome/READM
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.setuptools]
+py-modules = []  # deps-only project; code runs from the repo root
