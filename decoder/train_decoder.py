@@ -237,11 +237,11 @@ def fit_cli(a):
         s, v, c = rep["steer"], rep["speed"], rep["confidence"]
         print(f"[{tag}] held-out-episode CV: steer R2 {s['r2']:.2f} (rmse {s['rmse']:.2f}, sign agrees {s['sign_acc']:.0%} when |teacher|>0.2, n={s['n']}) | "
               f"speed R2 {v['r2']:.2f} (rmse {v['rmse']:.2f}) | visible? acc {c['acc']:.2f} (baseline {c['baseline']:.2f})")
-        if use_res:
+        if use_res == (a.save == "reservoir"):
             out = w
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(a.out, **out)
-    print(f"saved {a.out} (reservoir version, refit on all episodes)")
+    print(f"saved {a.out} ({a.save} variant, refit on all episodes)")
 
 
 if __name__ == "__main__":
@@ -259,6 +259,7 @@ if __name__ == "__main__":
     f.add_argument("--data", nargs="+", default=["decoder/data/teacher.npz"])
     f.add_argument("--steer-target", choices=("pd", "p"), default="pd")
     f.add_argument("--cell-types", default="output", choices=("output", "all"))
+    f.add_argument("--save", default="reservoir", choices=("reservoir", "raw"), help="which variant to write to --out")
     f.add_argument("--out", default="decoder/weights/reflex_decoder.npz")
     f.add_argument("--grid", type=int, nargs=2, default=[3, 3], help="readout pooling rows cols")
     a = ap.parse_args()
