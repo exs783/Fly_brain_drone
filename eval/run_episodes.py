@@ -24,20 +24,25 @@ def main():
     cfg = load()
     obstacles = load_obstacles(cfg["eval"]["world"])
     out = Path("eval/runs") / f"{a.policy}_{time.strftime('%Y%m%d_%H%M%S')}"
-    c, results = SimClient(), []
+    c, results, policy = SimClient(), [], POLICIES[a.policy](cfg)
     for i in range(a.n):
         rec = Recorder()
-        r = run_episode(c, cfg, POLICIES[a.policy], obstacles, np.random.default_rng(a.seed + i), rec)
+        r = run_episode(c, cfg, policy, obstacles, np.random.default_rng(a.seed + i), rec)
         rec.save(out / f"episode_{i:02d}")
         results.append(r)
         ttf = f"{r['time_to_food_s']:.1f}s" if r["success"] else "-"
         print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} time {ttf:>6}  path {r['path_length_m']:.1f} m  "
               f"collisions {r['collisions']}  min_dist {r['min_dist_m']:.1f} m  food ({r['scenario']['food'][0]:.1f},{r['scenario']['food'][1]:.1f})", flush=True)
+    if hasattr(policy, "save_log"):
+        policy.save_log(out / "reflex_log.npz")
     ok = [r for r in results if r["success"]]
     summary = {"policy": a.policy, "n": a.n, "seed": a.seed, "success_rate": len(ok) / a.n,
                "mean_time_to_food_s": float(np.mean([r["time_to_food_s"] for r in ok])) if ok else None,
                "mean_path_length_m": float(np.mean([r["path_length_m"] for r in results])),
                "collisions": sum(r["collisions"] for r in results), "episodes": results}
+    if hasattr(policy, "tracking_report"):
+        summary["tracking"] = policy.tracking_report()
+        print("decoder vs teacher (closed loop, food visible): " + ", ".join(f"{k} {v:.2f}" if isinstance(v, float) else f"{k} {v}" for k, v in summary["tracking"].items()))
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(f"success {summary['success_rate']:.0%} | mean time-to-food {summary['mean_time_to_food_s']} | collisions {summary['collisions']} | {out}")

@@ -37,7 +37,6 @@ class TeacherPolicy:
 
         self.cfg, self.enc, self.pid, self.arb = cfg, encoder, PursuitPID(cfg), Arbiter(cfg)
         self.col, self.rng, self.rows, self.ep = cfg["decoder"]["collect"], np.random.default_rng(seed), [], -1
-        self.cap = cfg["mock_vlm"]["approach_speed_cap"]
 
     def reset(self):
         self.enc.reset()
@@ -45,6 +44,7 @@ class TeacherPolicy:
         self.ep, self.n, self.ou, self.last_t = self.ep + 1, 0, 0.0, None
 
     def __call__(self, ctx):
+        from decoder.policy import approach_goal
         from sim.scenarios import bearing_deg, food_mask, wrap180
 
         h, rgb = ctx["header"], ctx["rgb"]
@@ -58,8 +58,7 @@ class TeacherPolicy:
         tau, sigma = self.col["noise_tau_s"], self.col["noise_sigma"]
         self.ou += -self.ou / tau * dt + sigma * math.sqrt(2 * dt / tau) * self.rng.standard_normal()
         sent = {**reflex, "steer": max(-1.0, min(1.0, reflex["steer"] + self.ou))}
-        goal = {"t": h["t"], "mode": "APPROACH", "target": {"label": "food", "bearing_deg": err, "seen": visible},
-                "desired_heading_deg": err, "desired_altitude_m": 2.0, "speed_cap": self.cap, "rationale": "teacher run"}
+        goal = approach_goal(self.cfg, h["t"], "APPROACH", err, visible)
         sp = self.arb.step(sent, goal, h["t"], altitude_m=h["pos"][2])
         self.rows.append((self.ep, self.n, h["t"], hexals.flatten().cpu().numpy(), reflex["steer"], reflex["speed"], reflex["confidence"],
                           visible, err, rng_m, sent["steer"]))
