@@ -283,9 +283,9 @@ Implementations: `HostedVLM` (API, for sim dev), `LocalVLM` (on-board, Phase F),
 **Goal:** map `neural_activity` → `reflex` JSON by **distilling a PID controller** into a linear readout over a reservoir — "reservoir computing that mimics a fly brain."
 
 **Tickets**
-- [ ] D1. `pid_reference.py`: a hand-tuned PID (or simple pursuit controller) that, given ground-truth target bearing/range from the sim, outputs good `reflex` commands. This is the *teacher*.
-- [ ] D2. `reservoir.py`: feed `neural_activity` (optionally through a fixed random recurrent reservoir to add temporal memory) → features.
-- [ ] D3. `train_decoder.py`: collect (neural_activity → PID reflex) pairs by flying the PID teacher in sim while recording brain activity; fit a **linear readout** (ridge regression / least squares) from reservoir features to reflex outputs. Save weights.
+- [x] D1. `pid_reference.py`: a hand-tuned PID (or simple pursuit controller) that, given ground-truth target bearing/range from the sim, outputs good `reflex` commands. This is the *teacher*. **[done: `decoder/pid_reference.py`, PD on bearing error; drives the drone to the food in every episode it ran]**
+- [x] D2. `reservoir.py`: feed `neural_activity` (optionally through a fixed random recurrent reservoir to add temporal memory) → features. **[done: `decoder/reservoir.py`, 500-unit echo-state reservoir, leak 0.3, radius 0.9]**
+- [x] D3. `train_decoder.py`: collect (neural_activity → PID reflex) pairs by flying the PID teacher in sim while recording brain activity; fit a **linear readout** (ridge regression / least squares) from reservoir features to reflex outputs. Save weights. **[done, but weak: held-out-episode CV steer R2 0.31, speed 0.58 (26 episodes); see README]**
 - [ ] D4. Evaluate: the decoder-driven drone should approach food using only camera→brain→decoder (no ground-truth bearing), matching the PID teacher within tolerance.
 - [ ] D5. Ablations: linear-on-raw-activity vs reservoir vs teacher. Record numbers in `eval/`.
 

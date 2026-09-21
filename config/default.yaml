@@ -54,7 +54,7 @@ decoder:
     density: 0.1
     seed: 0
   collect:                 # D3 data collection
-    noise_sigma: 0.4       # OU noise added to the steer SENT to the drone (labels stay clean): visits off-centre views
+    noise_sigma: 0.5       # OU noise added to the steer SENT to the drone (labels stay clean): visits off-centre views
     noise_tau_s: 1.0
     warmup_frames: 10      # encoder transient after reset: excluded from fitting
     visible_area: 0.0005   # yellow-pixel fraction that counts as "food visible"

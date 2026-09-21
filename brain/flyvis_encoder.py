@@ -79,9 +79,14 @@ class FlyvisEncoder:
         canvas[y0:y0 + h, x0:x0 + w] = img
         return self.eye(canvas[None, None])
 
-    @torch.no_grad()
     def encode(self, frame, t=0.0, frame_id=0):
-        x = self.retina(frame).repeat(1, self.n_sub, 1, 1)
+        return self.encode_hexals(self.retina(frame), t, frame_id)
+
+    @torch.no_grad()
+    def encode_hexals(self, x, t=0.0, frame_id=0):
+        """x: (1,1,1,721) hexal luminance from retina(). Split out so datasets can store the retina input and
+        re-encode offline with any readout grid."""
+        x = x.repeat(1, self.n_sub, 1, 1)
         self.state = self.net.simulate(x, self.dt, initial_state=self.state, as_states=True)[-1]
         act = self.state.nodes.activity[0][self._idx]
         pooled = torch.zeros(len(self.cell_order)).index_add_(0, self._slot, act) / self._count

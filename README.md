@@ -36,3 +36,24 @@ with `summary.json` and per-episode `telemetry.jsonl` + `episode.gif`. Metrics: 
 (5 cm deadband against GPS jitter), collisions (geometric proxy: inside an obstacle footprint below its top), min distance.
 `oracle` (ground-truth pursuit) and `hover` are sanity references for the eval loop, not baselines: the B5 OpenCV baseline
 and the brain policies plug in as `policy(ctx) -> setpoint` in `eval/policies.py`.
+
+## Reflex decoder (D1-D3)
+
+```
+.venv312/bin/python -m decoder.train_decoder collect --n 40 --seed 100   # sim up; ~3 min/episode, saves after each
+.venv312/bin/python -m decoder.train_decoder fit                         # offline; writes decoder/weights/reflex_decoder.npz
+```
+
+`collect` flies the PID teacher (ground-truth bearing/range -> reflex) through the randomized episodes with OU noise on the
+steer *sent* to the drone (labels stay clean) and stores the raw retina input (721 hexals/frame, `decoder/data/`, gitignored),
+so `fit` can re-encode with any readout grid. `fit` = ridge over [activity, reservoir state], steer/speed on visible frames,
+confidence (food visible) on all; report is grouped-CV over held-out *episodes*; saved weights are refit on everything.
+
+Result (26 episodes, 6,803 frames, 3x3 grid): steer R2 0.31 (sign agrees with the teacher 77% of the time when it steers),
+speed R2 0.58, food-visible accuracy 0.88 (baseline 0.83). Without the reservoir: 0.23 / 0.56 / 0.87.
+The readout only imitates the teacher partly; closed-loop performance (D4) is untested.
+
+What limits it (found on the way): flyvis output cells are motion-driven, so a food that stays near the image centre during pursuit
+is a weak cue; the drone's yaw lags its command by ~0.5 s so optic flow reflects older commands (decoding the executed command
+is only possible with that lag); finer pooling grids overfit at this data size; per-feature standardisation amplified silent cells
+(held-out z up to 70), so one global scale is used. Raw retina luminance is not linearly decodable for bearing either (R2 <= 0.25).
