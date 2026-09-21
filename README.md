@@ -92,11 +92,13 @@ Same 12 seeds for every policy (`eval/matrix.py`, 3 parallel fresh sims). `stack
 |---|---|---|---|---|
 | teacher (ground-truth reflex) | 12/12 | 9.9 | 6.5 | 0 |
 | cv (blob baseline, B5) | 12/12 | 13.7 | 9.4 | 1 |
+| decoder round 0 (teacher-only data) | 4/12 | 14.9 | 16.8 | 0 |
+| decoder round 2, no reservoir (D5) | 9/12 | 22.3 | 9.0 | 0 |
 | decoder round 2 (camera only) | 10/12 | 23.1 | 8.5 | 0 |
 | stack (decoder + CvVLM goal) | 12/12 | 20.6 | 8.2 | 0 |
 | stack_novlm (decoder, no goal) | 6/12 | 30.2 | 9.1 | 0 |
 
 - Semantic layer carries search: same decoder, 6/12 without a goal vs 12/12 with `CvVLM`.
 - The camera-only decoder alone (10/12) is well below the teacher's speed (23 s vs 10 s); it is a reflex, not a navigator. The simple blob baseline is already 12/12, so the fly-network decoder is not yet better than classical CV on this task.
-- Not run: D5 ablations (`round2_raw` no reservoir, `round0` teacher-only), skipped to save time.
+- D5 ablations, same 12 seeds: DAgger matters (round 0 teacher-only 4/12 -> round 2 10/12, Fisher exact p = 0.04); the reservoir does not show up in closed loop (9/12 without vs 10/12 with, p = 1.0), consistent with the offline sweep where it moved steer R2 only 0.23 -> 0.31. The `steer R2` tracking column for `dec_r0` in `eval.compare` is meaningless (~-1e13); ignore it.
 - Infrastructure faults (sim did not come up / no takeoff, path 0.0 m) were re-run on fresh sims, not counted as failures. `run_episodes` does not flag no-takeoff episodes itself.

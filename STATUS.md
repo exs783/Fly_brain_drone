@@ -20,7 +20,7 @@ Done this session (offline + sim): readout experiments, DAgger round 1, B5 basel
 
 ## Result (2026-09-21)
 
-Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12, stack 12/12, stack_novlm 6/12. Full table in README. DAgger round 2 (97 episodes) CV steer R2 0.27, slightly below round 1 (0.31) on a harder on-policy distribution. Weights: `decoder/weights/round2.npz`, `round2_raw.npz`. D5 ablations (`round2_raw`, `round0` in the matrix) not run; add `dec_raw:decoder:decoder/weights/round2_raw.npz dec_r0:decoder:decoder/weights/round0.npz` to `eval.matrix` (~20 min each on AC power).
+Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12, stack 12/12, stack_novlm 6/12. Full table in README. DAgger round 2 (97 episodes) CV steer R2 0.27, slightly below round 1 (0.31) on a harder on-policy distribution. Weights: `decoder/weights/round2.npz`, `round2_raw.npz`. D5 ablations DONE (same 12 seeds): round0 4/12, round2 no reservoir 9/12, round2 10/12. DAgger helps (p=0.04); reservoir not detectable in closed loop (p=1.0). `dec_r0` steer-R2 column in eval.compare is garbage, ignore.
 
 ## Gotchas (added)
 
@@ -31,7 +31,6 @@ Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12,
 ## Next steps
 
 1. Decoder is a slow reflex; classical `cv` already 12/12. Either show a task where the fly network wins (obstacle avoidance from motion) or keep it as the reflex under the semantic layer.
-2. Run D5 ablations (command above).
-3. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
-4. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures.
-5. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
+2. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
+3. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures.
+4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
