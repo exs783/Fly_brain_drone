@@ -83,3 +83,20 @@ teacher, refit), class-balanced confidence, and widening the readout cell set (P
 - **E5 policies** `--policy stack` (decoder reflex + CvVLM goal, brain leads, VLM gates mode/speed cap) and `stack_novlm` (no goal: stale-goal fallback).
 - **Sim throughput:** the Gazebo container's real-time factor halves after ~6 min of uptime (0.6 -> 0.3). `sim/chunked.py` restarts a fresh sim per short chunk and `sim/up.sh N` runs up to three isolated instances in parallel (own container, host port 5554+N, `GZ_PARTITION`). `eval/matrix.py` runs a list of policies over identical seeds this way; `eval/compare.py` prints the table.
 - **DAgger:** `decoder.train_decoder collect --dagger WEIGHTS --beta B --local` lets the decoder drive (1-B) of the episodes while the teacher labels every frame; `fit --data a.npz b.npz ...` aggregates.
+
+## Closed-loop matrix (DAgger round 2, 12 paired episodes, 35 s timeout)
+
+Same 12 seeds for every policy (`eval/matrix.py`, 3 parallel fresh sims). `stack` uses `CvVLM`, not the hosted VLM. Decoder = `decoder/weights/round2.npz` (97 episodes, 46.5k frames; held-out-episode CV steer R2 0.27, speed R2 0.25).
+
+| policy | success | time to food (s) | path (m) | collisions |
+|---|---|---|---|---|
+| teacher (ground-truth reflex) | 12/12 | 9.9 | 6.5 | 0 |
+| cv (blob baseline, B5) | 12/12 | 13.7 | 9.4 | 1 |
+| decoder round 2 (camera only) | 10/12 | 23.1 | 8.5 | 0 |
+| stack (decoder + CvVLM goal) | 12/12 | 20.6 | 8.2 | 0 |
+| stack_novlm (decoder, no goal) | 6/12 | 30.2 | 9.1 | 0 |
+
+- Semantic layer carries search: same decoder, 6/12 without a goal vs 12/12 with `CvVLM`.
+- The camera-only decoder alone (10/12) is well below the teacher's speed (23 s vs 10 s); it is a reflex, not a navigator. The simple blob baseline is already 12/12, so the fly-network decoder is not yet better than classical CV on this task.
+- Not run: D5 ablations (`round2_raw` no reservoir, `round0` teacher-only), skipped to save time.
+- Infrastructure faults (sim did not come up / no takeoff, path 0.0 m) were re-run on fresh sims, not counted as failures. `run_episodes` does not flag no-takeoff episodes itself.

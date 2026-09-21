@@ -1,8 +1,6 @@
 # Status and next steps
 
-Snapshot: 2026-09-21 ~12:00, latest commits on `main`. Nothing is running (all sim containers removed).
-
-**Interrupted overnight run:** the planned 8 h autonomous run lost ~9.5 h to macOS sleep (`caffeinate` cannot stop lid-close sleep) and then paused at 22% battery. To finish the remaining evaluations plug the Mac in, keep the lid open, and follow "Resume" below.
+Snapshot: 2026-09-21 ~18:00. DAgger round 2 and the closed-loop matrix are DONE (table in README, `eval/runs/final_table.md`). Nothing is running.
 
 ## Where we are
 
@@ -20,23 +18,9 @@ Done this session (offline + sim): readout experiments, DAgger round 1, B5 basel
 
 `semantic/cv_vlm.py` (blob detector + `CvVLM`), `--policy cv` (B5), `semantic/prompt.py` + `vlm_client.py` (`HostedVLM`, E3, untested against the live API: no key), `semantic/scheduler.py` (E4), `--policy stack` / `stack_novlm` (E5), DAgger collection, `eval/matrix.py` + `eval/compare.py`, arbiter rule "scan when the VLM says the target is unseen". Tests: see `pytest -q`.
 
-## Resume (plugged in, lid open)
+## Result (2026-09-21)
 
-```
-open -a Docker
-# DAgger round 2 (about 35 min): decoder round1 drives 80% of episodes
-for I in 1 2 3; do .venv312/bin/python -m sim.chunked --instance $I --chunks 4 --per-chunk 3 --seed0 $((2000+100*I)) -- \
-  .venv312/bin/python -m decoder.train_decoder collect --n {per} --seed {seed} --dagger decoder/weights/round1.npz --beta 0.2 \
-  --local --timeout 40 --data decoder/data/d2_${I}_{chunk}.npz & done; wait
-.venv312/bin/python -m decoder.train_decoder fit --data decoder/data/teacher.npz decoder/data/d1_*.npz decoder/data/d2_*.npz --out decoder/weights/round2.npz
-.venv312/bin/python -m decoder.train_decoder fit --data decoder/data/teacher.npz decoder/data/d1_*.npz decoder/data/d2_*.npz --save raw --out decoder/weights/round2_raw.npz
-# final matrix (12 paired episodes per policy on 3 parallel fresh sims, ~10 min each)
-.venv312/bin/python -m eval.matrix --instances 3 --chunks 2 --per-chunk 2 --seed0 1000 --timeout 35 \
-  teacher:teacher cv:cv dec_r2:decoder:decoder/weights/round2.npz stack:stack:decoder/weights/round2.npz \
-  stack_novlm:stack_novlm:decoder/weights/round2.npz dec_raw:decoder:decoder/weights/round2_raw.npz dec_r0:decoder:decoder/weights/round0.npz
-```
-(`stack` policies take weights from `config decoder.weights`; pass `--weights` through `eval.matrix` specs as `label:policy:weights`.)
-Data not in git: `brain/data/`, `decoder/data/` (teacher.npz, d1_*.npz, activity caches), `eval/runs/`.
+Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12, stack 12/12, stack_novlm 6/12. Full table in README. DAgger round 2 (97 episodes) CV steer R2 0.27, slightly below round 1 (0.31) on a harder on-policy distribution. Weights: `decoder/weights/round2.npz`, `round2_raw.npz`. D5 ablations (`round2_raw`, `round0` in the matrix) not run; add `dec_raw:decoder:decoder/weights/round2_raw.npz dec_r0:decoder:decoder/weights/round0.npz` to `eval.matrix` (~20 min each on AC power).
 
 ## Gotchas (added)
 
@@ -46,7 +30,8 @@ Data not in git: `brain/data/`, `decoder/data/` (teacher.npz, d1_*.npz, activity
 
 ## Next steps
 
-1. Finish DAgger round 2, refit, run the matrix above and write the table into README/STATUS (this also completes B5 comparison, D5 and E5).
-2. If the decoder is still far from the teacher: keep it as the fast reflex but let the semantic layer (CvVLM now, HostedVLM with a key) carry search; consider an obstacle-avoidance reflex, which is a better fit for a motion-driven network than target bearing.
+1. Decoder is a slow reflex; classical `cv` already 12/12. Either show a task where the fly network wins (obstacle avoidance from motion) or keep it as the reflex under the semantic layer.
+2. Run D5 ablations (command above).
 3. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
-4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
+4. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures.
+5. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
