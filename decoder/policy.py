@@ -47,12 +47,12 @@ class DecoderPolicy:
     CONF_EMA = 0.3  # smoothing of the decoder's confidence for the mode switch
     APPROACH_AT = 0.5
 
-    def __init__(self, cfg, weights="decoder/weights/reflex_decoder.npz", encoder=None):
+    def __init__(self, cfg, weights=None, encoder=None):
         from brain.flyvis_encoder import FlyvisEncoder
         from decoder.decoder import ReflexDecoder
 
         self.cfg = cfg
-        self.dec = ReflexDecoder(weights)
+        self.dec = ReflexDecoder(weights or cfg["decoder"]["weights"])
         self.enc = encoder or FlyvisEncoder(fov_deg=cfg["sim_link"]["camera_fov_deg"], grid=self.dec.grid, cell_types=self.dec.cell_types)
         self.arb, self.teacher = Arbiter(cfg), PursuitPID(cfg)
         self.warm, self.rows, self.ep = cfg["decoder"]["collect"]["warmup_frames"], [], -1
@@ -108,7 +108,7 @@ class StackPolicy(DecoderPolicy):
     """E5: decoder reflex (fast, brain) + a semantic goal from `vlm` (slow, ~1 Hz, off the hot loop) -> arbiter.
     vlm=None is the "no VLM" ablation: no goal, so the arbiter runs its stale-goal fallback (SEARCH: slow, scans when unsure)."""
 
-    def __init__(self, cfg, vlm=None, weights="decoder/weights/reflex_decoder.npz", encoder=None):
+    def __init__(self, cfg, vlm=None, weights=None, encoder=None):
         from semantic.scheduler import AsyncGoalProvider
 
         super().__init__(cfg, weights, encoder)

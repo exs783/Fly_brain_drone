@@ -20,10 +20,17 @@ def main():
     ap.add_argument("--policy", choices=POLICIES, default="oracle")
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--tag", default=None, help="output dir name under eval/runs (default policy_timestamp)")
+    ap.add_argument("--timeout", type=float, default=None, help="episode timeout in sim seconds (default eval.timeout_s)")
+    ap.add_argument("--weights", default=None, help="decoder weights for the decoder/stack policies")
     a = ap.parse_args()
     cfg = load()
+    if a.timeout:
+        cfg["eval"]["timeout_s"] = a.timeout
+    if a.weights:
+        cfg["decoder"]["weights"] = a.weights
     obstacles = load_obstacles(cfg["eval"]["world"])
-    out = Path("eval/runs") / f"{a.policy}_{time.strftime('%Y%m%d_%H%M%S')}"
+    out = Path("eval/runs") / (a.tag or f"{a.policy}_{time.strftime('%Y%m%d_%H%M%S')}")
     c, results, policy = SimClient(), [], POLICIES[a.policy](cfg)
     for i in range(a.n):
         rec = Recorder()
@@ -36,7 +43,7 @@ def main():
     if hasattr(policy, "save_log"):
         policy.save_log(out / "reflex_log.npz")
     ok = [r for r in results if r["success"]]
-    summary = {"policy": a.policy, "n": a.n, "seed": a.seed, "success_rate": len(ok) / a.n,
+    summary = {"policy": a.policy, "tag": a.tag, "weights": cfg["decoder"]["weights"], "timeout_s": cfg["eval"]["timeout_s"], "n": a.n, "seed": a.seed, "success_rate": len(ok) / a.n,
                "mean_time_to_food_s": float(np.mean([r["time_to_food_s"] for r in ok])) if ok else None,
                "mean_path_length_m": float(np.mean([r["path_length_m"] for r in results])),
                "collisions": sum(r["collisions"] for r in results), "episodes": results}

@@ -12,7 +12,9 @@ turn-toward-the-food comes from ground truth the eye can't see), so those two ta
 `confidence` (food visible) trains on all frames. climb = 0 and avoid = inactive are constants, not learned.
 """
 import argparse
+import hashlib
 import math
+import os
 import time
 from pathlib import Path
 
@@ -126,6 +128,8 @@ def collect(a):
         policy.save(a.data)  # after every episode: a long run survives a crash
         who = "decoder" if policy.use_driver else "teacher"
         print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} {r['duration_s']:.1f}s [{who}] frames so far {len(policy.rows)}", flush=True)
+    if not policy.rows:
+        raise SystemExit("no episode was recorded")  # lets sim.chunked restart the sim and retry
 
 
 # ---------------------------------------------------------------- fit (offline)
@@ -216,7 +220,15 @@ def fit(d, cfg, use_reservoir=True, steer_target="pd"):
 
 def fit_cli(a):
     cfg = load()
-    d = encode_dataset(load_datasets(a.data), a.grid, a.cell_types)
+    d = load_datasets(a.data)
+    key = hashlib.md5(repr([(p, os.path.getsize(p), int(os.path.getmtime(p))) for p in a.data] + [list(a.grid), a.cell_types]).encode()).hexdigest()[:12]
+    cache = Path(f"decoder/data/act_cache_{key}.npz")  # re-encoding ~15k frames takes minutes: reuse across fits
+    if cache.exists():
+        z = np.load(cache, allow_pickle=False)
+        d = {**d, "activity": z["activity"], "cell_order": z["cell_order"], "grid": np.array(a.grid), "cell_types": np.array(a.cell_types)}
+    else:
+        d = encode_dataset(d, a.grid, a.cell_types)
+        np.savez_compressed(cache, activity=d["activity"], cell_order=d["cell_order"])
     print(f"{len(d['ep'])} frames, {len(np.unique(d['ep']))} episodes, food visible in {d['visible'].mean():.0%}")
     out = None
     for use_res in (False, True):

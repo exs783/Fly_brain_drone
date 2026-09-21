@@ -76,18 +76,18 @@ def go_home(c, cfg, tol_m=0.5, timeout_s=90):
         c.send_setpoint(make_setpoint(vx=0.8 if abs(err) < 45 else 0.0, yaw_rate_dps=clip(1.5 * err, 45)))
 
 
-def turn_to(c, heading_deg, tol_deg=4, timeout_s=30):
+def turn_to(c, heading_deg, tol_deg=6, timeout_s=20):
+    """P-turn to a heading. Yaw responds ~0.5 s late, so the gain stays low (K*lag < 1); on timeout just carry on
+    (an imprecise start heading is fine, a skipped episode is a waste)."""
     last, t_end = -1, None
     while True:
         h, _ = c.next_frame(after_id=last)
         last, t_end = h["frame_id"], t_end or h["t"] + timeout_s
-        if h["t"] > t_end:
-            raise TimeoutError("turn_to did not converge")
         err = wrap180(heading_deg - h["yaw_deg"])
-        if abs(err) < tol_deg:
+        if abs(err) < tol_deg or h["t"] > t_end:
             c.send_setpoint(make_setpoint())
             return
-        c.send_setpoint(make_setpoint(yaw_rate_dps=clip(1.5 * err, 60)))
+        c.send_setpoint(make_setpoint(yaw_rate_dps=clip(1.0 * err, 60)))
 
 
 def settle(c, sim_seconds=1.0):

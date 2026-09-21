@@ -38,6 +38,7 @@ eval:
   food_obstacle_clearance_m: 1.0   # food placement: gap to any obstacle footprint
   path_clearance_m: 0.8            # home->food line must clear obstacle footprints by this (oracle-safe)
 decoder:
+  weights: decoder/weights/reflex_decoder.npz   # used by the decoder/stack policies (run_episodes --weights overrides)
   pid:                     # D1 teacher: ground-truth bearing/range -> reflex
     kp: 0.0333             # steer per degree of bearing error (full steer at 30 deg)
     kd: 0.005              # steer per deg/s of error rate (damping)

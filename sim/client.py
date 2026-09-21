@@ -1,5 +1,6 @@
 """Host side of the sim link (see sim/server.py). Background thread keeps the newest frame."""
 import json
+import os
 import socket
 import struct
 import threading
@@ -27,7 +28,8 @@ def _recvn(s, n):
 
 
 class SimClient:
-    def __init__(self, host="localhost", port=5555):
+    def __init__(self, host="localhost", port=None):
+        port = port or int(os.environ.get("FB_SIM_PORT", 5555))  # instance N listens on 5554+N (sim/up.sh)
         self.s = socket.create_connection((host, port))
         self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._cv, self._latest, self.error = threading.Condition(), None, None
