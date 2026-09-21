@@ -74,3 +74,12 @@ vs 0.88 in cross-validation), so it stays in APPROACH mode and never scans; and 
 food (sign agrees 64% at |bearing| > 15 deg). Training data was 81% food-visible frames from teacher-driven trajectories, so the
 decoder never saw the search phase or its own mistakes. Likely next steps: DAgger-style rounds (roll out the decoder, label with the
 teacher, refit), class-balanced confidence, and widening the readout cell set (PLAN section 10 fallback).
+
+## Baseline, VLM layer, parallel sims (B5, E3-E5 tooling)
+
+- **B5 baseline** `--policy cv`: yellow blob in the image -> bearing/range (pinhole, known food size) -> the same PID -> arbiter. Camera only, no brain, no ground truth (`semantic/cv_vlm.py`, `eval/policies.py`).
+- **E3** `semantic/vlm_client.py` + `semantic/prompt.py`: `HostedVLM` (Anthropic Messages API, image + mission + decoded reflex, returns goal JSON). Malformed output is repaired once, then replaced by a HOLD goal; transport failures never raise. Needs `ANTHROPIC_API_KEY`; **not run against the live API** (no key in the dev environment), tested with fake transports. `CvVLM` is the model-free stand-in used in sim runs.
+- **E4** `semantic/scheduler.py`: `AsyncGoalProvider` runs the VLM off the hot loop (one call at a time, at most every 1/hz sim seconds); a stale goal is withheld and the arbiter falls back to SEARCH.
+- **E5 policies** `--policy stack` (decoder reflex + CvVLM goal, brain leads, VLM gates mode/speed cap) and `stack_novlm` (no goal: stale-goal fallback).
+- **Sim throughput:** the Gazebo container's real-time factor halves after ~6 min of uptime (0.6 -> 0.3). `sim/chunked.py` restarts a fresh sim per short chunk and `sim/up.sh N` runs up to three isolated instances in parallel (own container, host port 5554+N, `GZ_PARTITION`). `eval/matrix.py` runs a list of policies over identical seeds this way; `eval/compare.py` prints the table.
+- **DAgger:** `decoder.train_decoder collect --dagger WEIGHTS --beta B --local` lets the decoder drive (1-B) of the episodes while the teacher labels every frame; `fit --data a.npz b.npz ...` aggregates.
