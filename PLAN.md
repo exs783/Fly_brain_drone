@@ -304,8 +304,8 @@ Implementations: `HostedVLM` (API, for sim dev), `LocalVLM` (on-board, Phase F),
 **Goal:** the VLM sets mission-level goals; the decoded brain signal feeds it as context; the arbiter fuses fast reflex + slow goal into setpoints.
 
 **Tickets**
-- [ ] E1. `mock_vlm.py` first — deterministic goals from ground truth — so the fusion/arbiter can be built and CI-tested without a real model.
-- [ ] E2. `arbiter.py`: fuse `goal` (slow, cached) + `reflex` (fast) → `setpoint`; apply safety clamps (geofence, speed cap, obstacle veto). Fixed 20 Hz output.
+- [x] E1. `mock_vlm.py` first — deterministic goals from ground truth — so the fusion/arbiter can be built and CI-tested without a real model. **[done early: `semantic/mock_vlm.py`]**
+- [x] E2. `arbiter.py`: fuse `goal` (slow, cached) + `reflex` (fast) → `setpoint`; apply safety clamps (geofence, speed cap, obstacle veto). Fixed 20 Hz output. **[done early: `control/arbiter.py`, brain-leads variant; horizontal geofence not implemented]**
 - [ ] E3. `HostedVLM`: real VLM over an API; prompt template in `prompt.py` that takes the frame + a compact summary of `neural_activity`/decoded heading + mission string, and returns valid `goal` JSON (validate; retry/repair on malformed output).
 - [ ] E4. Async scheduling: VLM runs off the hot loop; last goal cached; stale-goal timeout → safe default (HOLD/SEARCH).
 - [ ] E5. End-to-end sim eval: full stack (brain → decoder → VLM → arbiter → PX4) on the find-food task; compare to the Phase-B baseline and the PID-only Phase-D result.
