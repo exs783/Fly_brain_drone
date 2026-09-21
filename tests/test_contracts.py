@@ -116,3 +116,10 @@ def test_loop_holds_20hz_and_stays_in_bounds():
     assert len(out) == 5 * hz
     assert all((s["vx"] ** 2 + s["vy"] ** 2 + s["vz"] ** 2) ** 0.5 <= MAXV + 1e-9 for s in out)
     assert all(b["t"] - a["t"] == pytest.approx(1 / hz) for a, b in zip(out, out[1:]))
+
+
+def test_search_scans_when_vlm_says_target_unseen_even_if_reflex_is_confident():
+    g = goal(mode="SEARCH", target={"label": "food", "bearing_deg": 0.0, "seen": False})
+    assert step(reflex(confidence=0.9, steer=-1), g)["yaw_rate_dps"] == CFG["arbiter"]["scan_yaw_rate_dps"]
+    g_seen = goal(mode="SEARCH", target={"label": "food", "bearing_deg": 0.0, "seen": True})
+    assert step(reflex(confidence=0.9, steer=-1), g_seen)["yaw_rate_dps"] < 0  # brain keeps steering

@@ -33,7 +33,7 @@ NATIVE_DT = 1 / 50  # flyvis training step; sub-step to stay <= this
 
 
 class FlyvisEncoder:
-    def __init__(self, model="flow/0000/000", fov_deg=90.0, camera_hz=20.0, grid=(3, 3)):
+    def __init__(self, model="flow/0000/000", fov_deg=90.0, camera_hz=20.0, grid=(3, 3), cell_types="output"):
         self.fov_deg, self.grid = fov_deg, grid
         self.n_sub = math.ceil(NATIVE_DT ** -1 / camera_hz)
         self.dt = 1 / camera_hz / self.n_sub
@@ -41,7 +41,9 @@ class FlyvisEncoder:
         self.net = nv.init_network()
         c = nv.connectome
         types = np.array([x.decode() for x in c.nodes.type[:]])
-        out_types = [x.decode() if isinstance(x, bytes) else x for x in c.output_cell_types[:]]
+        dec = lambda arr: [x.decode() if isinstance(x, bytes) else x for x in arr]
+        out_types = dec(c.output_cell_types[:]) if cell_types == "output" else \
+            list(dict.fromkeys(types)) if cell_types == "all" else list(cell_types)  # "all": every type incl. photoreceptors/lamina
         u, v = c.nodes.u[:].astype(float), c.nodes.v[:].astype(float)
         row = np.clip((u + v / 2 + EXTENT + 0.5) / (2 * EXTENT + 1) * grid[0], 0, grid[0] - 1e-9).astype(int)
         col = np.clip((v + EXTENT + 0.5) / (2 * EXTENT + 1) * grid[1], 0, grid[1] - 1e-9).astype(int)

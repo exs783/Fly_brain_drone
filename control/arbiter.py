@@ -43,8 +43,9 @@ class Arbiter:
         vx, vy = reflex["speed"] * cap * c["max_speed"], 0.0
         vz = reflex["climb"] * c["max_climb"]
         yaw = reflex["steer"] * c["max_yaw_rate_dps"]
-        if mode == "SEARCH" and reflex["confidence"] < c["min_confidence"]:
-            yaw = c["scan_yaw_rate_dps"]  # brain sees nothing: scan
+        unseen = fresh and not goal["target"]["seen"]  # the VLM says there is no target in view
+        if mode == "SEARCH" and (reflex["confidence"] < c["min_confidence"] or unseen):
+            yaw = c["scan_yaw_rate_dps"]  # nobody sees the target: scan
         if mode in ("HOLD", "ABORT"):
             vx = vz = yaw = 0.0
 

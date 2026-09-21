@@ -30,10 +30,15 @@ ALPHAS = (1.0, 10.0, 100.0, 1000.0, 10000.0)
 
 # ---------------------------------------------------------------- collect (needs the sim)
 class TeacherPolicy:
-    """policy(ctx) -> setpoint: encoder -> [teacher reflex + noise] -> arbiter; logs one row per frame."""
+    """policy(ctx) -> setpoint: encoder -> [teacher reflex + noise] -> arbiter; logs one row per frame.
+    DAgger: with a `driver` (a DecoderPolicy) each episode is driven by the decoder with probability 1 - beta, by the
+    noisy teacher otherwise; the LABELS are always the teacher's reflex, so the decoder gets supervision on the states
+    its own mistakes lead to (search phase, off-centre views)."""
 
-    def __init__(self, cfg, encoder, seed=0):
+    def __init__(self, cfg, encoder, seed=0, driver=None, beta=1.0):
         from control.arbiter import Arbiter
+
+        self.driver, self.beta = driver, beta
 
         self.cfg, self.enc, self.pid, self.arb = cfg, encoder, PursuitPID(cfg), Arbiter(cfg)
         self.col, self.rng, self.rows, self.ep = cfg["decoder"]["collect"], np.random.default_rng(seed), [], -1
@@ -42,6 +47,9 @@ class TeacherPolicy:
         self.enc.reset()
         self.pid.reset()
         self.ep, self.n, self.ou, self.last_t = self.ep + 1, 0, 0.0, None
+        self.use_driver = self.driver is not None and self.rng.random() >= self.beta
+        if self.driver is not None:
+            self.driver.reset()
 
     def __call__(self, ctx):
         from decoder.policy import approach_goal
@@ -59,9 +67,9 @@ class TeacherPolicy:
         self.ou += -self.ou / tau * dt + sigma * math.sqrt(2 * dt / tau) * self.rng.standard_normal()
         sent = {**reflex, "steer": max(-1.0, min(1.0, reflex["steer"] + self.ou))}
         goal = approach_goal(self.cfg, h["t"], "APPROACH", err, visible)
-        sp = self.arb.step(sent, goal, h["t"], altitude_m=h["pos"][2])
+        sp = self.driver(ctx) if self.use_driver else self.arb.step(sent, goal, h["t"], altitude_m=h["pos"][2])
         self.rows.append((self.ep, self.n, h["t"], hexals.flatten().cpu().numpy(), reflex["steer"], reflex["speed"], reflex["confidence"],
-                          visible, err, rng_m, sent["steer"]))
+                          visible, err, rng_m, sent["steer"], self.use_driver))
         self.n += 1
         return sp
 
@@ -72,42 +80,52 @@ class TeacherPolicy:
                             hexals=np.array([x[3] for x in r], dtype=np.float32), steer=np.array([x[4] for x in r]),
                             speed=np.array([x[5] for x in r]), conf=np.array([x[6] for x in r]),
                             visible=np.array([x[7] for x in r]), err_deg=np.array([x[8] for x in r]),
-                            range_m=np.array([x[9] for x in r]), steer_sent=np.array([x[10] for x in r]))
+                            range_m=np.array([x[9] for x in r]), steer_sent=np.array([x[10] for x in r]),
+                            decoder_driven=np.array([x[11] for x in r]))
 
 
-def encode_dataset(d, grid):
+def encode_dataset(d, grid, cell_types="output"):
     """Re-encode stored hexal input with a readout grid; the encoder restarts at every episode. Adds activity + cell_order."""
     import torch
 
     from brain.flyvis_encoder import FlyvisEncoder
 
-    enc = FlyvisEncoder(grid=tuple(grid))
+    enc = FlyvisEncoder(grid=tuple(grid), cell_types=cell_types)
     X = torch.as_tensor(d["hexals"])
     act = np.zeros((len(X), len(enc.cell_order)), np.float32)
     for e in np.unique(d["ep"]):
         enc.reset()
         for i in np.flatnonzero(d["ep"] == e):
             act[i] = enc.encode_hexals(X[i].reshape(1, 1, 1, -1))["activity"]
-    return {**d, "activity": act, "cell_order": np.array(enc.cell_order)}
+    return {**d, "activity": act, "cell_order": np.array(enc.cell_order), "grid": np.array(grid),
+            "cell_types": np.array(cell_types if isinstance(cell_types, str) else "custom")}
 
 
 def collect(a):
     from brain.flyvis_encoder import FlyvisEncoder
+    from decoder.policy import DecoderPolicy
     from sim.client import SimClient
     from sim.scenarios import load_obstacles, run_episode
 
     cfg = load()
+    if a.timeout:
+        cfg["eval"]["timeout_s"] = a.timeout
     obstacles = load_obstacles(cfg["eval"]["world"])
-    policy = TeacherPolicy(cfg, FlyvisEncoder(fov_deg=cfg["sim_link"]["camera_fov_deg"]), seed=a.seed)
+    if a.dagger:  # decoder drives (1 - beta) of the episodes; encoder shared with the retina capture
+        driver = DecoderPolicy(cfg, a.dagger)
+        policy = TeacherPolicy(cfg, driver.enc, seed=a.seed, driver=driver, beta=a.beta)
+    else:
+        policy = TeacherPolicy(cfg, FlyvisEncoder(fov_deg=cfg["sim_link"]["camera_fov_deg"]), seed=a.seed)
     c = SimClient()
     for i in range(a.n):
         try:
-            r = run_episode(c, cfg, policy, obstacles, np.random.default_rng(a.seed + i))
+            r = run_episode(c, cfg, policy, obstacles, np.random.default_rng(a.seed + i), local=a.local)
         except TimeoutError as e:
             print(f"ep {i}: skipped ({e})", flush=True)
             continue
         policy.save(a.data)  # after every episode: a long run survives a crash
-        print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} {r['duration_s']:.1f}s  frames so far {len(policy.rows)}", flush=True)
+        who = "decoder" if policy.use_driver else "teacher"
+        print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} {r['duration_s']:.1f}s [{who}] frames so far {len(policy.rows)}", flush=True)
 
 
 # ---------------------------------------------------------------- fit (offline)
@@ -126,15 +144,28 @@ def _r2(y, p):
     return 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
 
 
-def _cv_pred(F, y, groups, alpha, k=5):
-    """Held-out-episode predictions (GroupKFold) for one ridge alpha."""
+def _cv_pred(F, y, groups, alpha, k=5, w=None):
+    """Held-out-episode predictions (GroupKFold) for one ridge alpha (optional sample weights)."""
     P = np.zeros_like(y)
     for tr, te in GroupKFold(min(k, len(np.unique(groups)))).split(F, y, groups):
-        P[te] = Ridge(alpha=alpha).fit(F[tr], y[tr]).predict(F[te])
+        P[te] = Ridge(alpha=alpha).fit(F[tr], y[tr], sample_weight=None if w is None else w[tr]).predict(F[te])
     return P
 
 
-def fit(d, cfg, use_reservoir=True):
+def load_datasets(paths):
+    """Concatenate collect() outputs (episode ids made unique). Files from before DAgger get decoder_driven = False."""
+    parts, off = [], 0
+    for p in paths:
+        z = dict(np.load(p, allow_pickle=False))
+        z.setdefault("decoder_driven", np.zeros(len(z["ep"]), bool))
+        z["ep"] = z["ep"] + off
+        off = int(z["ep"].max()) + 1
+        parts.append(z)
+    keys = set.intersection(*(set(z) for z in parts))
+    return {k: np.concatenate([z[k] for z in parts]) for k in keys}
+
+
+def fit(d, cfg, use_reservoir=True, steer_target="pd"):
     """d: dict of arrays (see TeacherPolicy.save + encode_dataset). Returns (weights, report).
     Report = pooled held-out-EPISODE predictions (5-fold grouped CV) at the best ridge alpha per target; weights = refit on
     all rows. Inputs: per-feature mean removed, ONE global scale (per-feature standardisation amplified the near-silent
@@ -150,36 +181,46 @@ def fit(d, cfg, use_reservoir=True):
         res = Reservoir(U.shape[1], **cfg["decoder"]["reservoir"])
         res.w_in, res.w = res.w_in.astype(np.float32).astype(np.float64), res.w.astype(np.float32).astype(np.float64)  # as saved
     F = _features(U, ep, res)
-    Y = np.stack([d["steer"], d["speed"], d["conf"]], 1)
+    steer = d["steer"] if steer_target == "pd" else np.clip(cfg["decoder"]["pid"]["kp"] * d["err_deg"], -1, 1)  # "p": drop the noisy D term
+    Y = np.stack([steer, d["speed"], d["conf"]], 1)
     rows = [ok & d["visible"], ok & d["visible"], ok]  # per target: steer/speed only where the food is visible
     coef, intercept, alphas, report = [], [], [], {}
     for k, name in enumerate(TARGETS):
         m = rows[k]
-        cvs = {al: _cv_pred(F[m], Y[m, k], ep[m], al) for al in ALPHAS}
-        best = max(ALPHAS, key=lambda al: _r2(Y[m, k], cvs[al]))
-        p, y = cvs[best], Y[m, k]
-        model = Ridge(alpha=best).fit(F[m], y)
+        y = Y[m, k]
+        w = None
+        if name == "confidence":  # class-balanced: 80% of frames are food-visible, a plain fit just predicts "visible"
+            pos = y > 0.5
+            w = np.where(pos, 0.5 / pos.mean(), 0.5 / (1 - pos.mean()))
+        cvs = {al: _cv_pred(F[m], y, ep[m], al, w=w) for al in ALPHAS}
+        best = max(ALPHAS, key=lambda al: _r2(y, cvs[al]) if w is None else -float(np.average((y - cvs[al]) ** 2, weights=w)))
+        p = cvs[best]
+        model = Ridge(alpha=best).fit(F[m], y, sample_weight=w)
         coef.append(model.coef_), intercept.append(model.intercept_), alphas.append(best)
         big = np.abs(y) > 0.2  # sign agreement where the teacher actually steers
         report[name] = ({"r2": _r2(y, p), "rmse": float(np.sqrt(((y - p) ** 2).mean())), "alpha": best, "n": int(m.sum()),
                          "sign_acc": float((np.sign(p[big]) == np.sign(y[big])).mean()) if name == "steer" else None}
                         if name != "confidence" else
                         {"acc": float(((np.clip(p, 0, 1) > 0.5) == (y > 0.5)).mean()), "baseline": float(max(y.mean(), 1 - y.mean())),
+                         "bal_acc": float(0.5 * ((p[y > 0.5] > 0.5).mean() + (p[y <= 0.5] <= 0.5).mean())),
                          "alpha": best, "n": int(m.sum())})
     w = {"mean": mean, "std": std, "coef": np.array(coef), "intercept": np.array(intercept), "use_reservoir": np.array(use_reservoir),
          "cell_order": d["cell_order"], "alphas": np.array(alphas)}
     if res is not None:
         w.update(w_in=res.w_in.astype(np.float32), w=res.w.astype(np.float32), leak=np.array(res.leak))
+    for k in ("grid", "cell_types"):  # so policies can rebuild the matching encoder
+        if k in d:
+            w[k] = d[k]
     return w, report
 
 
 def fit_cli(a):
     cfg = load()
-    d = encode_dataset(dict(np.load(a.data, allow_pickle=False)), a.grid)
+    d = encode_dataset(load_datasets(a.data), a.grid, a.cell_types)
     print(f"{len(d['ep'])} frames, {len(np.unique(d['ep']))} episodes, food visible in {d['visible'].mean():.0%}")
     out = None
     for use_res in (False, True):
-        w, rep = fit(d, cfg, use_res)
+        w, rep = fit(d, cfg, use_res, a.steer_target)
         tag = "reservoir + raw" if use_res else "raw activity only"
         s, v, c = rep["steer"], rep["speed"], rep["confidence"]
         print(f"[{tag}] held-out-episode CV: steer R2 {s['r2']:.2f} (rmse {s['rmse']:.2f}, sign agrees {s['sign_acc']:.0%} when |teacher|>0.2, n={s['n']}) | "
@@ -198,8 +239,14 @@ if __name__ == "__main__":
     c.add_argument("--n", type=int, default=30)
     c.add_argument("--seed", type=int, default=100)
     c.add_argument("--data", default="decoder/data/teacher.npz")
+    c.add_argument("--dagger", default=None, help="weights of the decoder that drives (DAgger)")
+    c.add_argument("--beta", type=float, default=0.3, help="DAgger: probability an episode is teacher-driven")
+    c.add_argument("--local", action="store_true", help="place the food around the drone instead of flying home first")
+    c.add_argument("--timeout", type=float, default=None, help="episode timeout in sim seconds (default eval.timeout_s)")
     f = sub.add_parser("fit")
-    f.add_argument("--data", default="decoder/data/teacher.npz")
+    f.add_argument("--data", nargs="+", default=["decoder/data/teacher.npz"])
+    f.add_argument("--steer-target", choices=("pd", "p"), default="pd")
+    f.add_argument("--cell-types", default="output", choices=("output", "all"))
     f.add_argument("--out", default="decoder/weights/reflex_decoder.npz")
     f.add_argument("--grid", type=int, nargs=2, default=[3, 3], help="readout pooling rows cols")
     a = ap.parse_args()

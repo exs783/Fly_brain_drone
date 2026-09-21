@@ -53,7 +53,7 @@ class DecoderPolicy:
 
         self.cfg = cfg
         self.dec = ReflexDecoder(weights)
-        self.enc = encoder or FlyvisEncoder(fov_deg=cfg["sim_link"]["camera_fov_deg"], grid=(3, 3))
+        self.enc = encoder or FlyvisEncoder(fov_deg=cfg["sim_link"]["camera_fov_deg"], grid=self.dec.grid, cell_types=self.dec.cell_types)
         self.arb, self.teacher = Arbiter(cfg), PursuitPID(cfg)
         self.warm, self.rows, self.ep = cfg["decoder"]["collect"]["warmup_frames"], [], -1
 
@@ -63,20 +63,25 @@ class DecoderPolicy:
         self.teacher.reset()
         self.ep, self.n, self.conf = self.ep + 1, 0, 0.0
 
+    def _goal(self, ctx, reflex, err, visible):
+        """(goal, reflex for the arbiter). D4: no semantic layer; mode from the decoder's own smoothed confidence."""
+        h = ctx["header"]
+        self.conf += self.CONF_EMA * (reflex["confidence"] - self.conf)
+        mode = "APPROACH" if self.conf >= self.APPROACH_AT else "SEARCH"
+        return approach_goal(self.cfg, h["t"], mode, err, visible), {**reflex, "confidence": self.conf}
+
     def __call__(self, ctx):
         h = ctx["header"]
         reflex = self.dec.step(self.enc.encode(ctx["rgb"], h["t"], h["frame_id"]))
         err, rng, visible = ground_truth(self.cfg, ctx)  # shadow teacher: logged, never used to steer
         ref = self.teacher.step(h["t"], err, rng, visible)
-        self.conf += self.CONF_EMA * (reflex["confidence"] - self.conf)
-        mode = "APPROACH" if self.conf >= self.APPROACH_AT else "SEARCH"
+        goal, arb_reflex = self._goal(ctx, reflex, err, visible)
         self.rows.append((self.ep, self.n, h["t"], reflex["steer"], reflex["speed"], reflex["confidence"], ref["steer"], ref["speed"],
-                          visible, err, rng, mode == "APPROACH"))
+                          visible, err, rng, bool(goal and goal["mode"] == "APPROACH")))
         self.n += 1
         if self.n <= self.warm:  # encoder start-up transient: hold still
             return make_setpoint()
-        goal = approach_goal(self.cfg, h["t"], mode, err, visible)
-        return self.arb.step({**reflex, "confidence": self.conf}, goal, h["t"], altitude_m=h["pos"][2])
+        return self.arb.step(arb_reflex, goal, h["t"], altitude_m=h["pos"][2])
 
     # ---- logging / report
     def save_log(self, path):
@@ -97,3 +102,26 @@ class DecoderPolicy:
                 "steer_sign_agree": float((np.sign(a["ds"][big]) == np.sign(a["rs"][big])).mean()) if big.any() else float("nan"),
                 "speed_r2": r2(a["rv"][m], a["dv"][m]),
                 "visible_acc": float(((a["dc"][a["n"] >= self.warm] > 0.5) == a["vis"][a["n"] >= self.warm].astype(bool)).mean())}
+
+
+class StackPolicy(DecoderPolicy):
+    """E5: decoder reflex (fast, brain) + a semantic goal from `vlm` (slow, ~1 Hz, off the hot loop) -> arbiter.
+    vlm=None is the "no VLM" ablation: no goal, so the arbiter runs its stale-goal fallback (SEARCH: slow, scans when unsure)."""
+
+    def __init__(self, cfg, vlm=None, weights="decoder/weights/reflex_decoder.npz", encoder=None):
+        from semantic.scheduler import AsyncGoalProvider
+
+        super().__init__(cfg, weights, encoder)
+        self.provider = None if vlm is None else AsyncGoalProvider(vlm, hz=cfg["rates"]["vlm_hz"], stale_after_s=cfg["arbiter"]["goal_timeout_s"])
+
+    def reset(self):
+        super().reset()
+        if self.provider:
+            self.provider.reset()
+
+    def _goal(self, ctx, reflex, err, visible):
+        if self.provider is None:
+            return None, reflex
+        t = ctx["header"]["t"]
+        self.provider.update(t, ctx["rgb"], {"reflex": reflex})
+        return self.provider.goal(t), reflex

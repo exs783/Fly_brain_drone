@@ -3,6 +3,7 @@ World frame: x = east, y = north. Headings are degrees clockwise from north (PX4
 import math
 import xml.etree.ElementTree as ET
 
+from semantic.cv_vlm import food_mask  # noqa: F401 (re-exported for callers)
 from sim.client import make_setpoint
 
 
@@ -16,11 +17,6 @@ def bearing_deg(frm, to):
 
 def clip(v, lim):
     return max(-lim, min(lim, v))
-
-
-def food_mask(rgb):
-    """Pixels of the emissive yellow food (255,217,0)."""
-    return (rgb[..., 0] > 200) & (rgb[..., 1] > 170) & (rgb[..., 2] < 90)
 
 
 def load_obstacles(world_path):
@@ -49,10 +45,10 @@ def _seg_dist(a, b, q):
     return math.dist(q, (ax + max(0, u) * dx, ay + max(0, u) * dy))
 
 
-def sample_scenario(rng, cfg, obstacles):
-    """Random food position (annulus around home, clear of obstacles, home->food line clear) and start heading."""
+def sample_scenario(rng, cfg, obstacles, home=None):
+    """Random food position (annulus around `home`, default eval.home; clear of obstacles, home->food line clear) and start heading."""
     e = cfg["eval"]
-    home = tuple(e["home"])
+    home = tuple(home if home is not None else e["home"])
     for _ in range(1000):
         d, th = rng.uniform(*e["food_range_m"]), rng.uniform(0, 2 * math.pi)
         food = (home[0] + d * math.cos(th), home[1] + d * math.sin(th))
@@ -116,10 +112,18 @@ def _place_food(c, food, attempts=5, frames=40):
     return False
 
 
-def reset_episode(c, cfg, obstacles, rng):
-    """Home, place the food, face the random start heading, settle. Returns the scenario."""
-    sc = sample_scenario(rng, cfg, obstacles)
-    go_home(c, cfg)
+def reset_episode(c, cfg, obstacles, rng, local=False):
+    """Home, place the food, face the random start heading, settle. Returns the scenario.
+    local=True (data collection): skip the fly-home and place the food around where the drone already is, unless it is
+    within reach of an obstacle or far from the origin, in which case go home first."""
+    h, _ = c.next_frame()
+    here = tuple(h["truth"][:2])
+    near_obstacle = any(math.dist(here, (o["x"], o["y"])) < o["r"] + 1.5 for o in obstacles)
+    if local and not near_obstacle and math.dist(here, cfg["eval"]["home"]) < 20:
+        sc = sample_scenario(rng, cfg, obstacles, home=here)
+    else:
+        sc = sample_scenario(rng, cfg, obstacles)
+        go_home(c, cfg)
     if not _place_food(c, sc["food"]):
         raise TimeoutError("food did not move")
     turn_to(c, sc["yaw_deg"])
@@ -127,12 +131,12 @@ def reset_episode(c, cfg, obstacles, rng):
     return sc
 
 
-def run_episode(c, cfg, policy, obstacles, rng, recorder=None):
+def run_episode(c, cfg, policy, obstacles, rng, recorder=None, local=False):
     """One episode: reset, then policy(ctx) -> setpoint per camera frame until success/timeout. Returns metrics dict."""
     from eval.metrics import EpisodeMetrics
 
     e = cfg["eval"]
-    sc = reset_episode(c, cfg, obstacles, rng)
+    sc = reset_episode(c, cfg, obstacles, rng, local)
     if hasattr(policy, "reset"):
         policy.reset()  # stateful policies (encoder, reservoir) restart with the episode
     m, last, i = EpisodeMetrics(obstacles, e["success_radius_m"], e["timeout_s"]), -1, 0

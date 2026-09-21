@@ -13,6 +13,8 @@ class ReflexDecoder:
         self.cell_order = [str(c) for c in d["cell_order"]]
         self.mean, self.std, self.coef, self.intercept = d["mean"], d["std"], d["coef"], d["intercept"]
         self.use_reservoir = bool(d["use_reservoir"])
+        self.grid = tuple(int(v) for v in d["grid"]) if "grid" in d else (3, 3)  # readout the weights were trained on
+        self.cell_types = str(d["cell_types"]) if "cell_types" in d else "output"
         self.res = Reservoir.from_matrices(d["w_in"], d["w"], d["leak"]) if self.use_reservoir else None
 
     def reset(self):
