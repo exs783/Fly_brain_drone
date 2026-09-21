@@ -57,3 +57,20 @@ What limits it (found on the way): flyvis output cells are motion-driven, so a f
 is a weak cue; the drone's yaw lags its command by ~0.5 s so optic flow reflects older commands (decoding the executed command
 is only possible with that lag); finer pooling grids overfit at this data size; per-feature standardisation amplified silent cells
 (held-out z up to 70), so one global scale is used. Raw retina luminance is not linearly decodable for bearing either (R2 <= 0.25).
+
+### D4: closed loop, camera only
+
+```
+.venv312/bin/python -m eval.run_episodes --policy teacher --n 10 --seed 0
+.venv312/bin/python -m eval.run_episodes --policy decoder --n 10 --seed 0   # camera -> flyvis -> decoder -> arbiter
+```
+
+Same 10 randomized scenarios: PID teacher 10/10 (mean 9.6 s to the food); decoder 4/10 (mean 17.1 s), no collisions in either.
+Success split by whether the food was in view at the start: 3/5 in view, 1/5 not in view. Tracking against the teacher's reflex
+in the loop (food visible frames): steer R2 -0.22, sign agreement 62%, speed R2 -0.26.
+
+Why: the decoder's confidence does not separate "food visible" (mean 0.68) from "not visible" (0.62) in closed loop (accuracy 0.43,
+vs 0.88 in cross-validation), so it stays in APPROACH mode and never scans; and its steer is only weakly right when it does see the
+food (sign agrees 64% at |bearing| > 15 deg). Training data was 81% food-visible frames from teacher-driven trajectories, so the
+decoder never saw the search phase or its own mistakes. Likely next steps: DAgger-style rounds (roll out the decoder, label with the
+teacher, refit), class-balanced confidence, and widening the readout cell set (PLAN section 10 fallback).
