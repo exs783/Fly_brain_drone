@@ -1,80 +1,52 @@
 # Status and next steps
 
-Snapshot: 2026-09-20, git `d5e80f8`. 36 tests pass. Sim is stopped (`docker stop fb-sim`); nothing is running.
+Snapshot: 2026-09-21 ~12:00, latest commits on `main`. Nothing is running (all sim containers removed).
+
+**Interrupted overnight run:** the planned 8 h autonomous run lost ~9.5 h to macOS sleep (`caffeinate` cannot stop lid-close sleep) and then paused at 22% battery. To finish the remaining evaluations plug the Mac in, keep the lid open, and follow "Resume" below.
 
 ## Where we are
 
-Simulation-first stack works end to end. The fly-brain encoder runs on real Gazebo frames, the drone flies in a randomized
-find-food task, and a linear decoder was distilled from a PID teacher. **The decoder does not yet fly the task well**: it reaches
-the food in 4/10 episodes vs 10/10 for the teacher.
+Done this session (offline + sim): readout experiments, DAgger round 1, B5 baseline, E3/E4 tooling, E5 stack policies, parallel-sim infrastructure. **Not yet run:** DAgger round 2, and the final closed-loop comparison matrix (teacher / cv baseline / decoders / stack / stack without VLM). Those need the sim and about 1-1.5 h on AC power.
 
-| Milestone (PLAN section 14) | State |
-|---|---|
-| M1 PX4 SITL hover from a hard-coded setpoint | done (`python -m sim.hover`) |
-| M2 flyvis encoder on live sim frames | done (~21 ms/frame on the Mac CPU; food visibility 0.99 acc, food-x R2 0.90 on scripted flights) |
-| M3 OpenCV baseline finds food (B5) | **not started** |
-| M4 brain -> decoder drives the drone, matching the PID teacher | **run, not met** (4/10 vs 10/10) |
-| M5 full brain -> decoder -> VLM -> arbiter beats baseline | not started (mock VLM + arbiter exist) |
-| M6 HITL on a real Pixhawk, M7 first flight | not started (needs hardware) |
+### Findings so far
 
-Ticket status is in the checkboxes of `PLAN.md`. Done: A2-A4, B1-B4, D1-D4, E1-E2. Open: A1 (Jetson), A5/A6 (optional), B5, D5, E3-E5, F1-F6.
+1. **Readout experiments (held-out-episode CV, 26 teacher episodes):** the reservoir helps (steer R2 0.23 -> 0.31); reservoir size, input scale and leak barely matter; widening the readout to all 65 flyvis cell types does NOT help (0.30); 1x5 pooling ~= 3x3; raw retina pixels are much worse than the fly network features (steer 0.16-0.18 vs 0.31-0.33 with the same reservoir), so the connectome-constrained front end does add information. A nonlinear model (ExtraTrees) only reaches ~0.49, so the features, not the linear readout, are the limit. Steer target PD vs P-only: no difference (0.31 / 0.32).
+2. **DAgger round 1** (36 episodes, decoder drives 70%, teacher labels every frame; 25.3k frames incl. the original teacher data, food visible in 38% of frames): on-policy decoder success 9/26 finished episodes; held-out-episode CV of the refit: steer R2 0.31 (sign agrees 76%), speed R2 0.48, visible acc 0.82 vs 0.62 majority. Weights: `decoder/weights/round1.npz` (reservoir), `round1_raw.npz` (no reservoir, D5 ablation), `round0.npz` (original teacher-only decoder).
+3. **Sim speed:** Gazebo's real-time factor halves after ~6 min of container uptime (0.6 -> 0.3) even with no client. Fix: short chunks on fresh sims, up to 3 instances in parallel (`sim/chunked.py`, `sim/up.sh N`, `GZ_PARTITION` isolation). ~3x throughput.
+4. Policy step cost dropped from 20 ms to ~8 ms by caching the JSON-schema validators (`config/__init__.py`).
+5. Camera is now 160x120 @ 20 Hz (the encoder only needs ~34x25 px).
 
-## Key numbers
+### What exists now (new this session)
 
-- Decoder, cross-validated over held-out episodes (26 episodes, 6,803 frames): steer R2 0.31, speed 0.58, food-visible acc 0.88 (baseline 0.83).
-- Closed loop, same 10 scenarios (`eval/run_episodes.py`): PID teacher 10/10 (mean 9.6 s); camera-only decoder 4/10 (mean 17.1 s); no collisions.
-  Decoder in the loop: steer R2 -0.22, sign agreement 62%, visible-accuracy 0.43.
-- Why it fails: its confidence does not separate "food visible" (0.68) from "not visible" (0.62), so it never switches to SEARCH; its steer is only
-  weakly right when it does see the food; training data was 81% food-visible frames from teacher-driven runs (no search phase, no own mistakes).
+`semantic/cv_vlm.py` (blob detector + `CvVLM`), `--policy cv` (B5), `semantic/prompt.py` + `vlm_client.py` (`HostedVLM`, E3, untested against the live API: no key), `semantic/scheduler.py` (E4), `--policy stack` / `stack_novlm` (E5), DAgger collection, `eval/matrix.py` + `eval/compare.py`, arbiter rule "scan when the VLM says the target is unseen". Tests: see `pytest -q`.
 
-## Resume
+## Resume (plugged in, lid open)
 
 ```
-# host Python is 3.12 in .venv312 (pyenv 3.12.11); Docker Desktop must be running: open -a Docker
-docker start fb-sim || sim/up.sh                       # PX4 + Gazebo + sim server; wait for "airborne" in `docker logs fb-sim` (the old log lines persist: check the drone with sim.client)
-.venv312/bin/python -m sim.hover                       # M1 check
-.venv312/bin/python -m eval.run_episodes --policy teacher --n 10 --seed 0
-.venv312/bin/python -m eval.run_episodes --policy decoder --n 10 --seed 0
-.venv312/bin/python -m decoder.train_decoder collect --n 40 --seed 100   # ~3 min/episode; fit: `... fit` (offline)
-.venv312/bin/pytest -q
+open -a Docker
+# DAgger round 2 (about 35 min): decoder round1 drives 80% of episodes
+for I in 1 2 3; do .venv312/bin/python -m sim.chunked --instance $I --chunks 4 --per-chunk 3 --seed0 $((2000+100*I)) -- \
+  .venv312/bin/python -m decoder.train_decoder collect --n {per} --seed {seed} --dagger decoder/weights/round1.npz --beta 0.2 \
+  --local --timeout 40 --data decoder/data/d2_${I}_{chunk}.npz & done; wait
+.venv312/bin/python -m decoder.train_decoder fit --data decoder/data/teacher.npz decoder/data/d1_*.npz decoder/data/d2_*.npz --out decoder/weights/round2.npz
+.venv312/bin/python -m decoder.train_decoder fit --data decoder/data/teacher.npz decoder/data/d1_*.npz decoder/data/d2_*.npz --save raw --out decoder/weights/round2_raw.npz
+# final matrix (12 paired episodes per policy on 3 parallel fresh sims, ~10 min each)
+.venv312/bin/python -m eval.matrix --instances 3 --chunks 2 --per-chunk 2 --seed0 1000 --timeout 35 \
+  teacher:teacher cv:cv dec_r2:decoder:decoder/weights/round2.npz stack:stack:decoder/weights/round2.npz \
+  stack_novlm:stack_novlm:decoder/weights/round2.npz dec_raw:decoder:decoder/weights/round2_raw.npz dec_r0:decoder:decoder/weights/round0.npz
 ```
+(`stack` policies take weights from `config decoder.weights`; pass `--weights` through `eval.matrix` specs as `label:policy:weights`.)
+Data not in git: `brain/data/`, `decoder/data/` (teacher.npz, d1_*.npz, activity caches), `eval/runs/`.
 
-Data that is not in git: `brain/data/` (110 MB pretrained flyvis models, re-download with `flyvis download-pretrained`, see `brain/connectome/README.md`),
-`decoder/data/teacher.npz` (raw retina input of the 26 training episodes, regenerate with `collect`), `eval/runs/`.
-The trained weights ARE committed: `decoder/weights/reflex_decoder.npz`.
+## Gotchas (added)
 
-## Gotchas learned the hard way
+- **Power:** 3 parallel sims drain the battery ~1%/min. Plug in. `caffeinate` does not prevent lid-close sleep.
+- Sim uptime slows the sim (see above): never run one sim for more than ~5 min.
+- `sim/up.sh` was rewritten: `sim/up.sh N` -> container fb-sim (N=1) / fb-simN, host port 5554+N.
 
-- Keep the host CPU quiet while the sim runs: heavy torch/sklearn work starves Gazebo and episodes skip with "no frame".
-- Never subscribe to the 250 Hz gz IMU in the sim server (pure-python protobuf stalls everything). Truth position comes from the navsat sensor.
-- PX4's local `down` estimate has a 1-2 m origin offset in SITL: use `relative_altitude_m` (the bridge does).
-- Velocity-only offboard does not hold height or position: the bridge latches altitude when vz = 0; xy still drifts ~1 m/min in hover.
-- The sim runs at ~0.6x real time (software rendering, 320x240 @ 20 Hz camera). All timing is in sim time from frame stamps. Yaw response lags the command by ~0.5 s.
-- flyvis output cells are motion-driven and colour-blind: food needs luminance contrast (the world uses bright yellow). Its connectome is FlyEM fib25-fib19, not FlyWire.
-- Disk was 97% full; on 2026-09-20 other Docker containers/images were removed with Ethan's OK. Docker volumes (Postgres data) were deliberately kept.
+## Next steps
 
-## Deviations from PLAN.md
-
-Brain-leads hierarchy instead of the fast/slow default (Ethan's override of 3.1). MAVSDK-Python + a TCP link instead of ROS 2 (B1, B3). Encoder runs on the
-Mac, not the Jetson. Collisions are a geometric proxy. Obstacles are fixed; only food position and start heading are randomized.
-
-## Next steps (recommended order)
-
-1. **Offline readout experiments (no sim, about an hour).** Using the stored hexal data: class-balanced confidence, other pooling/feature sets, and the PLAN
-   fallback of widening the readout cell set (the 65 flyvis types, not just the 34 output types), scored by held-out-episode CV. Cheap way to find out whether
-   the flyvis readout can carry the signal at all before spending sim hours.
-2. **DAgger round (about 1.5-2 h of sim).** Roll out the decoder, label every frame with the teacher's reflex, refit on old + new data, rerun the 10-episode
-   comparison. Directly targets the missing search phase and off-distribution states.
-3. **B5 OpenCV baseline** (fly toward the yellow blob from the camera alone). Gives the non-brain reference that M3 and the E5 claim ("the brain/VLM earns its place") need.
-4. **D5 ablations** (raw vs reservoir vs teacher; more/less readout), once the decoder can complete the task.
-5. **E3-E5:** `HostedVLM` with prompt + goal-JSON validation, async scheduling with stale-goal fallback, then the end-to-end eval. The VLM can also supply SEARCH/APPROACH mode,
-   which would sidestep the confidence problem.
-6. **Cleanups worth doing before hardware:** horizontal geofence in the arbiter/bridge, steadier hover (position hold), randomize obstacles, measure the encoder on the Jetson (A1),
-   decide ROS 2 vs MAVSDK for the Jetson bridge.
-7. **Phase F hardware** only after the sim stack works: needs a Pixhawk/airframe decision (F2) and the safety checklist (F6).
-
-## Decisions needed from Ethan
-
-- If steps 1-2 do not get the decoder near the teacher: keep the connectome-constrained network as the visual front end but add a small trained head, or accept
-  it as a research negative and lean on the VLM + OpenCV path for control?
-- On-board vs ground-station VLM (F5) and whether the Pixhawk is approved (F2).
+1. Finish DAgger round 2, refit, run the matrix above and write the table into README/STATUS (this also completes B5 comparison, D5 and E5).
+2. If the decoder is still far from the teacher: keep it as the fast reflex but let the semantic layer (CvVLM now, HostedVLM with a key) carry search; consider an obstacle-avoidance reflex, which is a better fit for a motion-driven network than target bearing.
+3. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
+4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
