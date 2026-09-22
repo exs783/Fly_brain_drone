@@ -70,8 +70,11 @@ class TeacherPolicy:
         sent = {**reflex, "steer": max(-1.0, min(1.0, reflex["steer"] + self.ou))}
         goal = approach_goal(self.cfg, h["t"], "APPROACH", err, visible)
         sp = self.driver(ctx) if self.use_driver else self.arb.step(sent, goal, h["t"], altitude_m=h["pos"][2])
+        # efference copy: the yaw actually commanded this frame (whichever policy drove), for the NEXT frame's optic-flow
+        # self-motion cue. steer_sent stays the noisy teacher label target; applied_steer is what really moved the drone.
+        applied_steer = self.driver.rows[-1][3] if self.use_driver else sent["steer"]
         self.rows.append((self.ep, self.n, h["t"], hexals.flatten().cpu().numpy(), reflex["steer"], reflex["speed"], reflex["confidence"],
-                          visible, err, rng_m, sent["steer"], self.use_driver))
+                          visible, err, rng_m, sent["steer"], self.use_driver, applied_steer))
         self.n += 1
         return sp
 
@@ -83,7 +86,7 @@ class TeacherPolicy:
                             speed=np.array([x[5] for x in r]), conf=np.array([x[6] for x in r]),
                             visible=np.array([x[7] for x in r]), err_deg=np.array([x[8] for x in r]),
                             range_m=np.array([x[9] for x in r]), steer_sent=np.array([x[10] for x in r]),
-                            decoder_driven=np.array([x[11] for x in r]))
+                            decoder_driven=np.array([x[11] for x in r]), applied_steer=np.array([x[12] for x in r]))
 
 
 def encode_dataset(d, grid, cell_types="output"):
@@ -169,7 +172,18 @@ def load_datasets(paths):
     return {k: np.concatenate([z[k] for z in parts]) for k in keys}
 
 
-def fit(d, cfg, use_reservoir=True, steer_target="pd"):
+def _prev_applied_steer(d):
+    """Efference copy: the yaw actually commanded on the PREVIOUS frame (corollary discharge), zeroed at each episode's
+    first frame. flyvis output cells are motion-driven, so without this the decoder can't tell target motion in the
+    image from motion its own last command caused (worse right after a big turn, or during a pursuit)."""
+    x = d["applied_steer"]
+    prev = np.zeros_like(x)
+    prev[1:] = x[:-1]
+    prev[np.flatnonzero(np.diff(d["ep"], prepend=d["ep"][0] - 1) != 0)] = 0.0
+    return prev
+
+
+def fit(d, cfg, use_reservoir=True, steer_target="pd", use_efference=False):
     """d: dict of arrays (see TeacherPolicy.save + encode_dataset). Returns (weights, report).
     Report = pooled held-out-EPISODE predictions (5-fold grouped CV) at the best ridge alpha per target; weights = refit on
     all rows. Inputs: per-feature mean removed, ONE global scale (per-feature standardisation amplified the near-silent
@@ -180,6 +194,10 @@ def fit(d, cfg, use_reservoir=True, steer_target="pd"):
     mean = U.mean(0)
     std = np.full(U.shape[1], np.sqrt(((U - mean) ** 2).mean()))
     U = (U - mean) / std
+    if use_efference:
+        if "applied_steer" not in d:
+            raise SystemExit("--efference needs data collected after the applied_steer column was added; recollect")
+        U = np.hstack([U, _prev_applied_steer(d)[:, None]])  # already in [-1, 1], no need to standardise
     res = None
     if use_reservoir:
         res = Reservoir(U.shape[1], **cfg["decoder"]["reservoir"])
@@ -209,7 +227,7 @@ def fit(d, cfg, use_reservoir=True, steer_target="pd"):
                          "bal_acc": float(0.5 * ((p[y > 0.5] > 0.5).mean() + (p[y <= 0.5] <= 0.5).mean())),
                          "alpha": best, "n": int(m.sum())})
     w = {"mean": mean, "std": std, "coef": np.array(coef), "intercept": np.array(intercept), "use_reservoir": np.array(use_reservoir),
-         "cell_order": d["cell_order"], "alphas": np.array(alphas)}
+         "use_efference": np.array(use_efference), "cell_order": d["cell_order"], "alphas": np.array(alphas)}
     if res is not None:
         w.update(w_in=res.w_in.astype(np.float32), w=res.w.astype(np.float32), leak=np.array(res.leak))
     for k in ("grid", "cell_types"):  # so policies can rebuild the matching encoder
@@ -232,8 +250,8 @@ def fit_cli(a):
     print(f"{len(d['ep'])} frames, {len(np.unique(d['ep']))} episodes, food visible in {d['visible'].mean():.0%}")
     out = None
     for use_res in (False, True):
-        w, rep = fit(d, cfg, use_res, a.steer_target)
-        tag = "reservoir + raw" if use_res else "raw activity only"
+        w, rep = fit(d, cfg, use_res, a.steer_target, a.efference)
+        tag = ("reservoir + raw" if use_res else "raw activity only") + (" + efference" if a.efference else "")
         s, v, c = rep["steer"], rep["speed"], rep["confidence"]
         print(f"[{tag}] held-out-episode CV: steer R2 {s['r2']:.2f} (rmse {s['rmse']:.2f}, sign agrees {s['sign_acc']:.0%} when |teacher|>0.2, n={s['n']}) | "
               f"speed R2 {v['r2']:.2f} (rmse {v['rmse']:.2f}) | visible? acc {c['acc']:.2f} (baseline {c['baseline']:.2f})")
@@ -258,6 +276,7 @@ if __name__ == "__main__":
     f = sub.add_parser("fit")
     f.add_argument("--data", nargs="+", default=["decoder/data/teacher.npz"])
     f.add_argument("--steer-target", choices=("pd", "p"), default="pd")
+    f.add_argument("--efference", action="store_true", help="add the previous commanded yaw as a decoder input (corollary discharge)")
     f.add_argument("--cell-types", default="output", choices=("output", "all"))
     f.add_argument("--save", default="reservoir", choices=("reservoir", "raw"), help="which variant to write to --out")
     f.add_argument("--out", default="decoder/weights/reflex_decoder.npz")

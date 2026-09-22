@@ -59,7 +59,7 @@ def _synthetic(n_ep=10, T=120, dim=40, seed=0):
     """Fake teacher data: activity is a noisy linear image of a slowly varying bearing/range latent."""
     rng = np.random.default_rng(seed)
     A = rng.standard_normal((dim, 2))
-    cols = {k: [] for k in ("ep", "n", "activity", "steer", "speed", "conf", "visible")}
+    cols = {k: [] for k in ("ep", "n", "activity", "steer", "speed", "conf", "visible", "applied_steer")}
     for e in range(n_ep):
         z = np.cumsum(rng.standard_normal((T, 2)) * 0.15, 0)
         z[:, 0] = np.clip(z[:, 0], -1, 1)
@@ -71,25 +71,38 @@ def _synthetic(n_ep=10, T=120, dim=40, seed=0):
         cols["speed"] += list(np.clip(0.5 + 0.3 * z[:, 1], 0, 1))
         cols["conf"] += list(vis.astype(float))
         cols["visible"] += list(vis)
+        cols["applied_steer"] += list(rng.uniform(-1, 1, T))
     d = {k: np.array(v) for k, v in cols.items()}
     d["cell_order"] = np.array([f"c{i}" for i in range(dim)])
     return d
 
 
-@pytest.mark.parametrize("use_res", [False, True])
-def test_fit_recovers_signal_and_streaming_decoder_matches_batch(tmp_path, use_res):
+def test_prev_applied_steer_shifts_within_episode_and_zeros_at_boundaries():
+    from decoder.train_decoder import _prev_applied_steer
+
+    d = {"ep": np.array([0, 0, 0, 1, 1]), "applied_steer": np.array([0.1, 0.2, 0.3, 0.4, 0.5])}
+    prev = _prev_applied_steer(d)
+    assert prev.tolist() == pytest.approx([0.0, 0.1, 0.2, 0.0, 0.4])
+
+
+@pytest.mark.parametrize("use_res,use_efference", [(False, False), (True, False), (True, True)])
+def test_fit_recovers_signal_and_streaming_decoder_matches_batch(tmp_path, use_res, use_efference):
     from decoder.decoder import ReflexDecoder
-    from decoder.train_decoder import fit
+    from decoder.train_decoder import _prev_applied_steer, fit
 
     cfg = {**CFG, "decoder": {**CFG["decoder"], "reservoir": {**CFG["decoder"]["reservoir"], "n": 100}}}
     d = _synthetic()
-    w, rep = fit(d, cfg, use_reservoir=use_res)
+    w, rep = fit(d, cfg, use_reservoir=use_res, use_efference=use_efference)
     assert rep["steer"]["r2"] > 0.8 and rep["confidence"]["acc"] > rep["confidence"]["baseline"]
     np.savez(tmp_path / "w.npz", **w)
     dec = ReflexDecoder(tmp_path / "w.npz")
-    # streaming decode of one episode == the batch prediction fit() used (same standardisation, reservoir, readout)
+    assert dec.use_efference == use_efference
+    # streaming decode of one episode == the batch prediction fit() used (same standardisation, reservoir, readout).
+    # Feed the SAME previous-applied-steer trace fit() saw, since a real closed loop feeds back its own steer instead.
     m = d["ep"] == 3
     U = (d["activity"][m].astype(float) - w["mean"]) / w["std"]
+    if use_efference:
+        U = np.hstack([U, _prev_applied_steer(d)[m][:, None]])
     if use_res:
         from decoder.reservoir import Reservoir
         r = Reservoir.from_matrices(w["w_in"].astype(float), w["w"].astype(float), float(w["leak"]))
@@ -98,7 +111,10 @@ def test_fit_recovers_signal_and_streaming_decoder_matches_batch(tmp_path, use_r
         phi = U
     want = phi @ w["coef"].T + w["intercept"]
     dec.reset()
+    prev = _prev_applied_steer(d)[m]
     for i, a in enumerate(d["activity"][m]):
+        if use_efference:
+            dec.prev_steer = float(prev[i])  # override the decoder's self-feedback with the trace fit() trained on
         r_ = dec.step({"t": float(i), "cell_order": [str(c) for c in d["cell_order"]], "activity": a.tolist(), "frame_id": i})
         assert r_["steer"] == pytest.approx(float(np.clip(want[i, 0], -1, 1)), abs=1e-6)
     with pytest.raises(ValueError):
