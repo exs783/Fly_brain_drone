@@ -28,9 +28,13 @@ Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12,
 - Sim uptime slows the sim (see above): never run one sim for more than ~5 min.
 - `sim/up.sh` was rewritten: `sim/up.sh N` -> container fb-sim (N=1) / fb-simN, host port 5554+N.
 
+
+**Efference copy (corollary discharge):** implemented and tested, behind `--efference`. Offline steer R2 0.21 -> 0.33 (reservoir) on a fresh 26-episode teacher-only set (`decoder/data/eff_*.npz`), bigger than the reservoir's own gain. Closed loop: 7/12 vs 6/12, no difference (p=1.0). Teacher-only data has no SEARCH phase, so it can't show the effect this is meant to fix; not tried combined with DAgger. Not folded into round2.npz.
+
 ## Next steps
 
 1. Decoder is a slow reflex; classical `cv` already 12/12. Either show a task where the fly network wins (obstacle avoidance from motion) or keep it as the reflex under the semantic layer.
-2. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
-3. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures.
-4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
+2. Try `--efference` on a DAgger dataset (decoder-driven SEARCH scans are the real self-motion confound; teacher-only data never has them), before running more DAgger rounds without it.
+3. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
+4. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures.
+5. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
