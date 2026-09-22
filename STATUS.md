@@ -1,6 +1,6 @@
 # Status and next steps
 
-Snapshot: 2026-09-22 ~15:10. DAgger round 2, the closed-loop matrix, the efference-on-DAgger test, and a first local-YOLO semantic layer are DONE (tables/details in README). Nothing is running; sim containers stopped.
+Snapshot: 2026-09-22 ~17:15. DAgger round 2, the closed-loop matrix, the efference-on-DAgger test, a first local-YOLO semantic layer, and a first pass at the hardware (pymavlink) PX4 bridge are DONE (tables/details in README). Nothing is running; sim/test containers stopped.
 
 ## Where we are
 
@@ -35,9 +35,12 @@ Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12,
 
 **Local YOLO semantic layer (2026-09-22):** built `--policy stack_yolo` as a from-scratch local alternative to `HostedVLM` (decided against the network dependency for hardware/Jetson). `semantic/yolo_data.py` auto-labels frames from the existing color-mask ground truth while `CvBaseline` drives (1004 frames, 541 positive); `semantic/yolo_vlm.py`'s `YoloVLM` drops into `StackPolicy` behind the same `VLMClient` interface as `CvVLM`/`HostedVLM`. Trained `yolov8n` from scratch (no internet for pretrained COCO weights here), 100 epochs, ~6 min on MPS, mAP50 0.995 (train==val, so treat as a wiring check not a real score). Closed-loop matrix (12 paired seeds): `stack_yolo` 9/12, `cv` 12/12, `stack` (CvVLM) 10/12 — on par with the CvVLM version it replaces. Weights: `semantic/yolo_weights/food.pt`.
 
+**Hardware PX4 bridge, pymavlink (2026-09-22):** decided the flight controller is a Pixhawk 6X, GCS is QGroundControl, and the onboard offboard-control link is `pymavlink` (not MAVSDK, not ROS2/px4_ros_com) -- drops the MAVSDK/gRPC dependency for something QGC and every PX4 tool speaks natively. `control/px4_bridge/pymavlink_bridge.py`'s `PymavlinkBridge` matches `Px4Bridge`'s exact interface (constructor, `set_setpoint`/`start`/`land`, `.pos`/`.yaw_deg`/`.mode`) per the plan's §9.5 contract, so it's a bridge swap, not a stack rewrite. Live-tested against PX4 SITL's raw MAVLink port (not MAVSDK) via `control/px4_bridge/pymavlink_smoke.py` and a throwaway `sim/sitl.sh`-only container -- this surfaced and fixed 3 real bugs (component-0 heartbeat silently dropping addressed commands, the same LOCAL_POSITION_NED origin-offset quirk `mavsdk_bridge.py` already works around, and an unbounded altitude-wait that hung forever on a silent auto-disarm instead of retrying). **Not yet confirmed:** a clean climb into stable OFFBOARD velocity-hold -- this SITL airframe logs "Compass Sensor 0 missing" and its EKF is noisy enough that arming sometimes exhausts all 10 retries on a different preflight check each run (yaw, roll, vertical velocity). Left as an open item for F3 HITL against the real Pixhawk 6X (real compass) rather than further tuning against this specific sim model.
+
 ## Next steps
 
 1. Decoder is a slow reflex; classical `cv` already 12/12. Either show a task where the fly network wins (obstacle avoidance from motion) or keep it as the reflex under the semantic layer.
 2. Capture a proper held-out val split for `yolo_data` instead of reusing train as val; try a harder/more varied food appearance to see if the local detector still generalizes.
 3. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures; `eval.matrix`/`run_episodes` also crash the whole chunk on a mid-episode sim `TimeoutError` (unlike `collect`, which catches it) — costs retries under 3-instance contention.
-4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).
+4. Confirm `PymavlinkBridge` reaches a clean, stable OFFBOARD hold (not just arm+takeoff) -- either fight through this SITL airframe's compass-less EKF flakiness, or wait for F3 HITL on the real Pixhawk 6X where it may be moot.
+5. F1 (airframe/wiring), F4 (Jetson camera bringup), F5 (on-board VLM vs YOLO decision -- largely settled by `stack_yolo` above), F6 (first-flight protocol, geofence, kill switch) all still need physical hardware in hand.

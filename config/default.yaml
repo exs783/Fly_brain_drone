@@ -20,7 +20,8 @@ mock_vlm:
   approach_speed_cap: 0.5
   inspect_range_m: 1.0
 bridge:
-  mavsdk_address: udpin://0.0.0.0:14540   # PX4 SITL offboard port
+  mavsdk_address: udpin://0.0.0.0:14540   # PX4 SITL offboard port (mavsdk_bridge.py)
+  mavlink_address: udpin:0.0.0.0:14540    # pymavlink_bridge.py; on hardware, the Pixhawk's serial/telemetry-radio device
   takeoff_alt_m: 2.0
   alt_kp: 1.0              # height-hold P gain (1/s)
   max_climb: 1.0           # clamp on the hold's climb command (m/s)
