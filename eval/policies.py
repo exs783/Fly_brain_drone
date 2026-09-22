@@ -66,5 +66,11 @@ def _stack_hosted(cfg):  # needs ANTHROPIC_API_KEY; not exercised in the offline
     return StackPolicy(cfg, HostedVLM())
 
 
+def _stack_yolo(cfg):  # needs semantic/yolo_weights/food.pt (semantic/yolo_data.py + `yolo train`)
+    from decoder.policy import StackPolicy
+    from semantic.yolo_vlm import YoloVLM
+    return StackPolicy(cfg, YoloVLM(cfg))
+
+
 POLICIES = {"hover": lambda cfg: hover, "oracle": lambda cfg: oracle, "teacher": _teacher, "decoder": _decoder, "cv": CvBaseline,
-            "stack": _stack, "stack_novlm": _stack_novlm, "stack_hosted": _stack_hosted}
+            "stack": _stack, "stack_novlm": _stack_novlm, "stack_hosted": _stack_hosted, "stack_yolo": _stack_yolo}

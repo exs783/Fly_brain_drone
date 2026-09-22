@@ -1,6 +1,6 @@
 # Status and next steps
 
-Snapshot: 2026-09-22 ~13:35. DAgger round 2, the closed-loop matrix, and the efference-on-DAgger test are DONE (tables in README). Nothing is running; sim containers stopped.
+Snapshot: 2026-09-22 ~15:10. DAgger round 2, the closed-loop matrix, the efference-on-DAgger test, and a first local-YOLO semantic layer are DONE (tables/details in README). Nothing is running; sim containers stopped.
 
 ## Where we are
 
@@ -33,9 +33,11 @@ Success over 12 paired episodes: teacher 12/12, cv 12/12, decoder round 2 10/12,
 
 **Efference on DAgger data (2026-09-22):** collected 30 fresh episodes (20.7k frames, `decoder/data/eff2_*.npz`) with round2.npz driving (beta 0.3, `--local`) — has real decoder SEARCH scans. Fit both ways on the same data: `round3_noeff.npz` (steer R2 0.31 reservoir) vs `round3_eff.npz` (steer R2 0.34). Closed loop, same 12 seeds: 5/12 both — no difference, same as teacher-only. Efference copy is not worth pursuing further; the offline R2 gain doesn't cash out to success rate at either data scale tried. Both round3 variants score well below round2 (10/12) only because they're fit on 30 episodes vs round2's 97, not because of efference.
 
+**Local YOLO semantic layer (2026-09-22):** built `--policy stack_yolo` as a from-scratch local alternative to `HostedVLM` (decided against the network dependency for hardware/Jetson). `semantic/yolo_data.py` auto-labels frames from the existing color-mask ground truth while `CvBaseline` drives (1004 frames, 541 positive); `semantic/yolo_vlm.py`'s `YoloVLM` drops into `StackPolicy` behind the same `VLMClient` interface as `CvVLM`/`HostedVLM`. Trained `yolov8n` from scratch (no internet for pretrained COCO weights here), 100 epochs, ~6 min on MPS, mAP50 0.995 (train==val, so treat as a wiring check not a real score). Smoke test: 5/6 closed-loop success. Full 12-seed matrix vs `cv`/`stack` not yet run. Weights: `semantic/yolo_weights/food.pt`.
+
 ## Next steps
 
 1. Decoder is a slow reflex; classical `cv` already 12/12. Either show a task where the fly network wins (obstacle avoidance from motion) or keep it as the reflex under the semantic layer.
-2. Run `HostedVLM` live once an `ANTHROPIC_API_KEY` is available (E3 acceptance).
+2. Run the full 12-seed matrix for `stack_yolo` against `cv`/`stack`/`stack_hosted`; capture a proper held-out val split for `yolo_data` instead of reusing train as val.
 3. Make `run_episodes` flag no-takeoff / sim-not-up episodes (path 0.0 m) instead of scoring them as failures; `eval.matrix`/`run_episodes` also crash the whole chunk on a mid-episode sim `TimeoutError` (unlike `collect`, which catches it) — costs retries under 3-instance contention.
 4. Before hardware: horizontal geofence, hover position hold, Jetson timing, ROS 2 vs MAVSDK decision, hardware decisions (F1-F6).

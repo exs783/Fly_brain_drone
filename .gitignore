@@ -7,3 +7,5 @@ sim/out/
 *.egg-info/
 eval/runs/
 decoder/data/
+semantic/yolo_data/
+runs/
