@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from brain.brain_view import BrainView
 from config import load
 from eval.policies import POLICIES
 from eval.record import Recorder
@@ -23,6 +24,7 @@ def main():
     ap.add_argument("--tag", default=None, help="output dir name under eval/runs (default policy_timestamp)")
     ap.add_argument("--timeout", type=float, default=None, help="episode timeout in sim seconds (default eval.timeout_s)")
     ap.add_argument("--weights", default=None, help="decoder weights for the decoder/stack policies")
+    ap.add_argument("--brain-view", action="store_true", help="also write brain_view.gif (point-cloud of the running network); decoder/stack policies only")
     a = ap.parse_args()
     cfg = load()
     if a.timeout:
@@ -32,8 +34,11 @@ def main():
     obstacles = load_obstacles(cfg["eval"]["world"])
     out = Path("eval/runs") / (a.tag or f"{a.policy}_{time.strftime('%Y%m%d_%H%M%S')}")
     c, results, policy = SimClient(), [], POLICIES[a.policy](cfg)
+    if a.brain_view and not hasattr(policy, "dec"):
+        ap.error("--brain-view needs a decoder-based policy (decoder, stack, stack_novlm, stack_yolo)")
     for i in range(a.n):
-        rec = Recorder()
+        view = BrainView(policy.dec.cell_order) if a.brain_view else None  # fresh baselines per episode
+        rec = Recorder(brain=(lambda ctx, v=view: v.render(ctx["rgb"], **policy.last)) if view else None)
         r = run_episode(c, cfg, policy, obstacles, np.random.default_rng(a.seed + i), rec)
         rec.save(out / f"episode_{i:02d}")
         results.append(r)

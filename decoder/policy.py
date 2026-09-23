@@ -75,10 +75,13 @@ class DecoderPolicy:
 
     def __call__(self, ctx):
         h = ctx["header"]
-        reflex = self.dec.step(self.enc.encode(ctx["rgb"], h["t"], h["frame_id"]))
+        na = self.enc.encode(ctx["rgb"], h["t"], h["frame_id"])
+        reflex = self.dec.step(na)
         err, rng, visible = ground_truth(self.cfg, ctx)  # shadow teacher: logged, never used to steer
         ref = self.teacher.step(h["t"], err, rng, visible) if not math.isnan(rng) else {"steer": math.nan, "speed": math.nan}
         goal, arb_reflex = self._goal(ctx, reflex, err, visible)
+        self.last = {"na": na, "res": self.dec.res.x.copy() if self.dec.res else None, "reflex": arb_reflex,  # for brain_view only
+                     "mode": goal["mode"] if goal else self.cfg["arbiter"]["stale_mode"]}
         self.rows.append((self.ep, self.n, h["t"], reflex["steer"], reflex["speed"], reflex["confidence"], ref["steer"], ref["speed"],
                           visible, err, rng, bool(goal and goal["mode"] == "APPROACH")))
         self.n += 1
