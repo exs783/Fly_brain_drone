@@ -24,7 +24,10 @@ def approach_goal(cfg, t, mode, err_deg, seen):
 
 
 def ground_truth(cfg, ctx):
-    """(bearing error deg, range m, food visible in the image) from sim ground truth: teacher/logging only."""
+    """(bearing error deg, range m, food visible in the image) from sim ground truth: teacher/logging only.
+    On hardware the ctx has no truth/food: returns (0.0, nan, visible) so callers skip the shadow teacher."""
+    if "truth" not in ctx:
+        return 0.0, math.nan, bool(food_mask(ctx["rgb"]).mean() > cfg["decoder"]["collect"]["visible_area"])
     err = wrap180(bearing_deg(ctx["truth"][:2], ctx["food"]) - ctx["header"]["yaw_deg"])
     visible = bool(food_mask(ctx["rgb"]).mean() > cfg["decoder"]["collect"]["visible_area"])
     return err, math.dist(ctx["truth"][:2], ctx["food"]), visible
@@ -74,7 +77,7 @@ class DecoderPolicy:
         h = ctx["header"]
         reflex = self.dec.step(self.enc.encode(ctx["rgb"], h["t"], h["frame_id"]))
         err, rng, visible = ground_truth(self.cfg, ctx)  # shadow teacher: logged, never used to steer
-        ref = self.teacher.step(h["t"], err, rng, visible)
+        ref = self.teacher.step(h["t"], err, rng, visible) if not math.isnan(rng) else {"steer": math.nan, "speed": math.nan}
         goal, arb_reflex = self._goal(ctx, reflex, err, visible)
         self.rows.append((self.ep, self.n, h["t"], reflex["steer"], reflex["speed"], reflex["confidence"], ref["steer"], ref["speed"],
                           visible, err, rng, bool(goal and goal["mode"] == "APPROACH")))
