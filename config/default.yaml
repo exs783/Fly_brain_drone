@@ -26,10 +26,20 @@ bridge:
   alt_kp: 1.0              # height-hold P gain (1/s)
   max_climb: 1.0           # clamp on the hold's climb command (m/s)
   setpoint_timeout_s: 0.5  # no fresh setpoint -> stream zero velocity (hover); PX4 must never see the stream stall
+  setpoint_land_after_s: 3.0  # no setpoint at all for this long (stack hung/crashed) -> command LAND (pymavlink bridge)
+  mavlink_baud: 921600     # serial link only (Jetson UART -> Pixhawk TELEM2, PX4 MAV_1_MODE Onboard); ignored for udp
+  min_gps_sats: 8          # pre-arm gate (pymavlink bridge, outdoor GPS): needs 3D fix and at least this many satellites
+  prearm_timeout_s: 60     # how long start() waits for the EKF/GPS gate before giving up (never arms on a guess)
 sim_link:
   port: 5555               # container server <-> host stack (frames out, setpoints in)
   camera_topic: /camera
   camera_fov_deg: 99.7     # x500_mono_cam horizontal_fov 1.74 rad; image is 320x240 @ 20 Hz (sim/models/mono_cam)
+hardware:                  # Jetson + Pixhawk (hardware/fly.py); the Pixhawk link is bridge.mavlink_address (e.g. /dev/ttyTHS1) + bridge.mavlink_baud
+  camera_source: 0         # cv2.VideoCapture index (USB) or a GStreamer pipeline string (Jetson CSI)
+  frame_size: [160, 120]   # the stack's camera contract (w, h), RGB
+  frame_max_age_s: 0.2     # older frame is never given to the policy: hover instead
+  camera_lost_s: 1.0       # no fresh frame for this long: land
+  takeoff_min_frac: 0.5    # bridge.start() returned but height < this fraction of bridge.takeoff_alt_m: "no_takeoff", land
 eval:
   world: sim/worlds/food.sdf
   success_radius_m: 1.5    # horizontal distance drone -> food counts as reaching it
