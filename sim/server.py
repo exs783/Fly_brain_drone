@@ -4,10 +4,13 @@
 Wire format, server -> client: [4B big-endian len][JSON header][raw RGB bytes]
   header = {"t","frame_id","w","h","pos":[north,east,up],"yaw_deg","mode","truth":[east,north,up],"food":[x,y]}
   pos/yaw_deg: PX4 estimate. truth/food: Gazebo ground truth (world frame, x=east y=north); for scripting/eval only.
-Client -> server: newline-delimited JSON: a setpoint (PLAN §9.5) or {"cmd": "set_food", "x":..., "y":...}.
+Client -> server: newline-delimited JSON: a setpoint (PLAN §9.5), {"cmd": "set_food", "x":..., "y":...}, or (mission)
+{"cmd": "takeoff"} / {"cmd": "land"}. FB_GROUND_START=1 leaves the vehicle on the ground until "takeoff"; default is to
+take off at start, as every non-mission run expects.
 """
 import asyncio
 import json
+import os
 import struct
 
 from config import load
@@ -19,8 +22,12 @@ from sim.gz_world import GzWorld
 async def main():
     cfg = load()
     cam, bridge, world = GzCamera(cfg["sim_link"]["camera_topic"]), Px4Bridge(cfg), GzWorld()
-    await bridge.start()
-    print("airborne, offboard active", flush=True)
+    ground, flight = bool(os.environ.get("FB_GROUND_START")), []  # flight: the bridge.start() task once a client asks for takeoff
+    if ground:
+        print("on the ground, waiting for a takeoff command", flush=True)
+    else:
+        await bridge.start()
+        print("airborne, offboard active", flush=True)
 
     async def client(reader, writer):
         async def rx():
@@ -29,6 +36,12 @@ async def main():
                     msg = json.loads(line)
                     if msg.get("cmd") == "set_food":
                         await asyncio.get_running_loop().run_in_executor(None, world.set_food, msg["x"], msg["y"])
+                    elif msg.get("cmd") == "takeoff":
+                        if ground and not flight:
+                            flight.append(asyncio.create_task(bridge.start()))
+                    elif msg.get("cmd") == "land":
+                        if not ground or (flight and flight[0].done()):
+                            await bridge.land()
                     else:
                         bridge.set_setpoint(msg)
                 except Exception as e:  # bad client input must not kill the stream

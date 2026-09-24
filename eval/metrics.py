@@ -47,3 +47,9 @@ class EpisodeMetrics:
         return {"success": self.time_to_food_s is not None, "time_to_food_s": self.time_to_food_s,
                 "path_length_m": self.path_length_m, "collisions": self.collisions,
                 "min_dist_m": self.min_dist_m, "final_dist_m": self.final_dist_m, "duration_s": self.duration_s}
+
+
+def touchdown(truth, food_xy, landed, tol_m):
+    """Mission scoring from ground truth (eval only): landed and within tol_m (horizontal) of the food."""
+    d = math.dist(truth[:2], food_xy)
+    return {"landed": bool(landed), "touchdown_dist_m": d, "mission_success": bool(landed and d <= tol_m)}

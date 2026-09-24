@@ -144,7 +144,6 @@
       <static>true</static>
       <pose>8 0 0.4 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><sphere><radius>0.4</radius></sphere></geometry></collision>
         <visual name="visual">
           <geometry><sphere><radius>0.4</radius></sphere></geometry>
           <material><ambient>1 0.85 0 1</ambient><diffuse>1 0.85 0 1</diffuse><emissive>1 0.85 0 1</emissive></material>

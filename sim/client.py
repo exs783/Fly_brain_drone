@@ -67,3 +67,10 @@ class SimClient:
     def set_food(self, x, y):
         """Move the food (world frame, x=east y=north). Confirmed once frame headers report the new position."""
         self.s.sendall(json.dumps({"cmd": "set_food", "x": x, "y": y}).encode() + b"\n")
+
+    def takeoff(self):
+        """Ground-start sim (FB_GROUND_START=1): arm, climb and enter OFFBOARD. The stream keeps going meanwhile."""
+        self.s.sendall(b'{"cmd": "takeoff"}\n')
+
+    def land(self):
+        self.s.sendall(b'{"cmd": "land"}\n')

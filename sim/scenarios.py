@@ -153,3 +153,35 @@ def run_episode(c, cfg, policy, obstacles, rng, recorder=None, local=False):
         if done:
             break
     return {**m.result(), "scenario": sc}
+
+
+def run_mission(c, cfg, policy, obstacles, rng, recorder=None):
+    """Ground-start mission (needs `FB_GROUND_START=1 sim/up.sh`): place the food, then `policy` (a MissionPolicy) takes off,
+    searches, glides down and lands. Success = on the ground within mission.touchdown_tol_m of the food. Ground truth scores it."""
+    from eval.metrics import EpisodeMetrics, touchdown
+
+    e, mc = cfg["eval"], cfg["mission"]
+    sc = sample_scenario(rng, cfg, obstacles)  # the vehicle spawns at eval.home
+    if not _place_food(c, sc["food"]):
+        raise TimeoutError("food did not move")
+    policy.reset()
+    m, last, i, landed = EpisodeMetrics(obstacles, 0.0, e["timeout_s"] + mc["takeoff_timeout_s"]), -1, 0, False
+    while True:
+        h, rgb = c.next_frame(after_id=last)
+        last = h["frame_id"]
+        if h["truth"] is None:
+            continue
+        ctx = {"header": h, "rgb": rgb, "truth": h["truth"], "food": h["food"]}
+        timeout = m.update(h["t"], h["truth"], h["food"])
+        sp = policy(ctx)
+        c.send_setpoint(sp)
+        if recorder:
+            recorder.add(i, ctx, sp)
+        i += 1
+        landed = policy.phase == "LAND" and h["truth"][2] < mc["touchdown_alt_m"] and h["t"] - policy.marks["land"] > 1.0
+        if landed or timeout or policy.phase == "FAILED":
+            break
+    td = touchdown(h["truth"], h["food"], landed, mc["touchdown_tol_m"])
+    fly, land = policy.marks.get("fly"), policy.marks.get("land")
+    return {**m.result(), **td, "success": td["mission_success"], "phase": policy.phase,
+            "time_to_food_s": land - fly if land and fly else None, "scenario": sc}
