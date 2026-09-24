@@ -63,3 +63,11 @@ def test_decoder_policy_exposes_last_for_the_view():
     v = BrainView(policy.dec.cell_order)
     img = v.render(RGB, **policy.last)
     assert img.size == (480, 360) and set(policy.last) == {"na", "res", "reflex", "mode"}
+
+
+def test_history_logs_one_row_per_render_with_region_levels():
+    v = BrainView(CELLS)
+    for i in range(3):
+        v.render(RGB, {"activity": [0.0] * len(CELLS)}, None, {**REFLEX, "steer": -1.0}, "APPROACH", t=0.05 * i)
+    assert len(v.history) == 3 and v.history[2]["t"] == 0.1 and v.history[2]["mode"] == "APPROACH"
+    assert {"visual", "motion", "memory", "hunger", "motor", "motor_left"} <= set(v.history[0]) and v.history[0]["motor_left"] == 1.0

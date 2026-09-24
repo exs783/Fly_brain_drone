@@ -46,6 +46,7 @@ class BrainView:
         self.base = self.mad = None
         self.res_scale, self.frame = 1e-6, 0
         self.levels, self.motor = {r: 0.0 for r in COLORS}, {"left": 0.0, "right": 0.0, "speed": 0.0}
+        self.history = []  # one row per render: t, mode, region levels, motor split
 
     def _sensory(self, act):
         act = np.asarray(act, dtype=float)
@@ -81,8 +82,9 @@ class BrainView:
         w, h = self.size
         return np.stack([w / 2 + 8 + x * k * w * 0.165, h / 2 - y * k * w * 0.165], 1), k
 
-    def render(self, rgb, na, res, reflex, mode):
+    def render(self, rgb, na, res, reflex, mode, t=None):
         act = self._activity(na, res, reflex, mode)
+        self.history.append({"t": t, "mode": mode, **{r: round(x, 4) for r, x in self.levels.items()}, **{f"motor_{k}": round(x, 4) for k, x in self.motor.items()}})
         ang = 0.5 * math.sin(self.frame * 0.03) + 0.35  # slow sway keeps the depth readable
         self.frame += 1
         w, h = self.size

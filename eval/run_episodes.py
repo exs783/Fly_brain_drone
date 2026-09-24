@@ -38,9 +38,11 @@ def main():
         ap.error("--brain-view needs a decoder-based policy (decoder, stack, stack_novlm, stack_yolo)")
     for i in range(a.n):
         view = BrainView(policy.dec.cell_order) if a.brain_view else None  # fresh baselines per episode
-        rec = Recorder(brain=(lambda ctx, v=view: v.render(ctx["rgb"], **policy.last)) if view else None)
+        rec = Recorder(brain=(lambda ctx, v=view: v.render(ctx["rgb"], t=ctx["header"]["t"], **policy.last)) if view else None)
         r = run_episode(c, cfg, policy, obstacles, np.random.default_rng(a.seed + i), rec)
         rec.save(out / f"episode_{i:02d}")
+        if view:
+            (out / f"episode_{i:02d}" / "brain_activation.json").write_text(json.dumps(view.history))
         results.append(r)
         ttf = f"{r['time_to_food_s']:.1f}s" if r["success"] else "-"
         print(f"ep {i}: {'OK  ' if r['success'] else 'FAIL'} time {ttf:>6}  path {r['path_length_m']:.1f} m  "
