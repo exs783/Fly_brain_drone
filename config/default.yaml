@@ -50,7 +50,11 @@ eval:
   path_clearance_m: 0.8            # home->food line must clear obstacle footprints by this (oracle-safe)
 mission:                   # takeoff -> search -> glide down -> land (control/mission.py, run_episodes --mission)
   takeoff_timeout_s: 60    # no climb to takeoff height in this long: FAILED (never lands blind on a guess)
-  range_k: 1.5             # slant-range scale. Measured on real sim frames vs ground truth: blob width is 1.4x (1-2 m out) to 1.8x (4-6 m) the 0.4 m sphere + 99.7 deg pinhole prediction (the camera's effective focal length is ~1.5-1.7x that model's). Re-measure per camera; mission_trace.json logs w_px next to d_true.
+  range_k: 1.26            # slant = range_k * 2 * f_px * food_radius / (blob_width - blob_pad_px). Fitted on 4.2k real sim frames vs ground truth (width = 67.9/slant + 5.0); refit per camera/target from mission_trace.json (w_px next to d_true), not from episode.gif (palette-quantized)
+  blob_pad_px: 5.0         # the rendered blob is this much wider than the pinhole says (edge glow / antialiasing)
+  range_smooth_n: 3        # median over the last n good range estimates (blob width jitters +-2 px)
+  blind_yaw_kp: 1.0        # blind creep: deg/s of yaw per deg of heading error toward the target's last seen bearing
+  blind_max_yaw_dps: 30.0
   glide_slope: 0.3         # desired height = target height + slope * horizontal distance. The real camera sees only ~+-27 deg vertically (not the 99.7 deg pinhole's ~42), so from 2 m the food leaves the frame ~3-5 m out unless we are already descending: 0.3 keeps it under ~18 deg
   lost_hold_s: 3.0         # target just lost: keep gliding to the last wanted height this long before climbing back to cruise
   min_alt_m: 0.6           # glide floor; the last metre is PX4's own LAND
